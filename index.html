@@ -571,6 +571,20 @@
   .set-top { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
   .set-top h2 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -0.01em; }
   .set-back { display: inline-flex; align-items: center; gap: 4px; }
+  .diag { display: grid; gap: 10px; margin-top: 10px; }
+  .diag-bar { height: 6px; border-radius: 3px; background: var(--panel2, #2a2d35); overflow: hidden; }
+  .diag-bar i { display: block; height: 100%; background: var(--accent, #e8c07a); transition: width .3s ease; }
+  .diag-head { margin: 0; font-weight: 600; }
+  .diag-row { padding: 10px 12px; border-radius: 10px; background: var(--panel2, #2a2d35); display: grid; gap: 4px; }
+  .diag-row p { margin: 0; font-size: 13px; }
+  .diag-top { display: flex; align-items: center; gap: 8px; }
+  .diag-top b { flex: 1; font-size: 14px; }
+  .diag-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .diag-st { font-size: 12px; opacity: .75; }
+  .diag-what, .diag-why { opacity: .7; }
+  .diag-fix { font-weight: 600; }
+  .diag-act { justify-self: start; margin-top: 4px; }
+  .diag-log pre { max-height: 260px; overflow: auto; font-size: 11px; white-space: pre-wrap; margin: 6px 0 0; }
   .set-card { background: var(--panel); border-radius: var(--r-lg); padding: 20px 22px; margin-bottom: 18px; }
   .set-card h3 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
   .set-card .sub { margin: 0 0 14px; color: var(--dim); font-size: 14px; max-width: 64ch; }
@@ -2001,6 +2015,8 @@
   .trip-end { color: var(--red); } .trip-auto { color: var(--dim); }
   .trip-full { position: fixed; inset: 0; z-index: 10000; background: #111318; animation: tripIn .32s cubic-bezier(.22,1,.36,1); }
   .trip-full.out { animation: tripOut .22s ease-in forwards; }
+  .trip-full[popover] { margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden; color: inherit; }
+  .trip-full::backdrop { background: transparent; }
   @keyframes tripIn { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
   @keyframes tripOut { to { opacity: 0; transform: scale(.98); } }
   /* MoMaps opening, shrinking to the dot and back: a quick fade and settle instead of popping in */
@@ -6978,6 +6994,7 @@ self.onmessage = async (e) => {
       removeEventListener("keydown", esc);
       if (wrap.classList.contains("out")) return;
       wrap.classList.add("out");
+      tripFullUncover();
       wrap.addEventListener("animationend", () => wrap.remove(), { once: true });
       setTimeout(() => wrap.remove(), 400);
     };
@@ -6996,7 +7013,29 @@ self.onmessage = async (e) => {
     wrap.append(snd);
     addEventListener("keydown", esc);
     tripHost().append(wrap);
+    // Nothing goes over MoMaps full screen: it goes on the browser's top layer (above the video player and
+    // everything else), and any video on the page is taken out of sight while it's up (it keeps playing, sound and
+    // all), so the browser can't float its own video buttons over the map either.
+    wrap.setAttribute("popover", "manual");
+    try { wrap.showPopover(); } catch {}
+    tripFullCover();
+    const cover = setInterval(() => {   // a video that starts while it's up gets the same
+      if (!wrap.isConnected || wrap.classList.contains("out")) return clearInterval(cover);
+      tripFullCover();
+    }, 1000);
     trip.fullClose = close;
+  }
+  const tripCovered = new Map();
+  function tripFullCover() {
+    document.querySelectorAll("video").forEach((v) => {
+      if (v.closest(".trip-full") || tripCovered.has(v)) return;
+      tripCovered.set(v, v.style.display);
+      v.style.display = "none";
+    });
+  }
+  function tripFullUncover() {
+    tripCovered.forEach((was, v) => { v.style.display = was; });
+    tripCovered.clear();
   }
   async function tripEnd() {
     voiceEnded();   // "u made it"
@@ -7990,7 +8029,7 @@ self.onmessage = async (e) => {
   }
 
   function renderDev() {
-    const parts = [locCard(), speedCard(), fanCard(), endGamesCard(), restartCard(), offCard(), claudeCard(), ttCostCard()];
+    const parts = [locCard(), speedCard(), diagCard(), fanCard(), endGamesCard(), restartCard(), offCard(), claudeCard(), ttCostCard()];
     const C = devUI.clean;
     if (!C) parts.push(card(devUI.err ? "Couldn't load it" : "Loading", devUI.err || "ii calm one sec"));
     else {
@@ -8002,6 +8041,76 @@ self.onmessage = async (e) => {
     }
     parts.push(karFileCard());
     $("devBody").replaceChildren(...parts);
+  }
+
+  // ---------- Diagnostics (Developer settings): a test on every part of MoCloud, with a log ----------
+  // Each test says wat it checks. Anything that fails says wat's wrong, why it matters and how to fix it, and easy
+  // fixes have a button that runs the fix after u confirm. The card's kept between redraws so the log stays open.
+  const DIAG_DOT = { ok: "#7ac38f", warn: "#e8c07a", fail: "#e07a7a", skip: "#8a8f9c" };
+  const DIAG_WORD = { ok: "Passed", warn: "Look at this", fail: "Failed", skip: "Skipped" };
+  function diagCard() {
+    if (!devUI.diagEl) {
+      devUI.diagEl = card("Diagnostics", "Runs a test on every part of MoCloud: the Pi, the connection, videos, subtitles, karaoke, AI, MoMaps, notifications, the job radar and games. Nothing it does costs money.");
+      devUI.diagBox = el("div", "diag");
+      devUI.diagEl.append(devUI.diagBox);
+      diagLoad();
+    }
+    return devUI.diagEl;
+  }
+  async function diagLoad() {
+    try { devUI.diag = await devApi("/api/dev/diag"); } catch (e) { if (e.message === "locked") return; }
+    diagPaint();
+    clearTimeout(devUI.diagTimer);
+    if (devUI.diag && devUI.diag.running && isDevOpen()) devUI.diagTimer = setTimeout(diagLoad, 1000);
+  }
+  function diagPaint() {
+    const d = devUI.diag || { results: [], log: [] }, box = devUI.diagBox;
+    if (!box) return;
+    const logOpen = box.querySelector("details.diag-log") && box.querySelector("details.diag-log").open;
+    const parts = [];
+    const run = el("button", "btn", d.running ? "Running..." : (d.results.length ? "Run them again" : "Run diagnostics")); run.type = "button";
+    run.disabled = !!d.running;
+    run.addEventListener("click", async () => {
+      try { devUI.diag = await devApi("/api/dev/diag", jsonPost({})); diagPaint(); diagLoad(); } catch (e) { if (e.message !== "locked") toast(e.message, true); }
+    });
+    parts.push(run);
+    if (d.running || d.results.length) {
+      const bar = el("div", "diag-bar"), fill = el("i"); fill.style.width = (d.pct || 0) + "%"; bar.append(fill);
+      const head = el("p", "diag-head", d.running ? `${d.pct}% · Testing ${d.now || "..."}` :
+        `${d.results.filter((r) => r.status === "ok").length} passed, ${d.results.filter((r) => r.status === "warn").length} to look at, ${d.results.filter((r) => r.status === "fail").length} failed · health ${d.score}%`);
+      parts.push(bar, head);
+    }
+    for (const r of [...d.results].sort((a, b) => ({ fail: 0, warn: 1, ok: 2, skip: 3 }[a.status] - { fail: 0, warn: 1, ok: 2, skip: 3 }[b.status]))) {
+      const row = el("div", "diag-row " + r.status);
+      const top = el("div", "diag-top");
+      const dot = el("span", "diag-dot"); dot.style.background = DIAG_DOT[r.status];
+      top.append(dot, el("b", "", `${r.group}: ${r.name}`), el("span", "diag-st", DIAG_WORD[r.status]));
+      row.append(top, el("p", "diag-what", `Tests: ${r.what}`), el("p", "diag-detail", r.detail));
+      if (r.why) row.append(el("p", "diag-why", `Why it matters: ${r.why}`));
+      if (r.fix) row.append(el("p", "diag-fix", `How to fix: ${r.fix}`));
+      if (r.action) {
+        const b = el("button", "btn diag-act", d.fixing === r.action ? "Fixing..." : r.actionLabel); b.type = "button";
+        b.disabled = !!d.fixing;
+        b.addEventListener("click", async () => {
+          if (!(await askSure(r.actionLabel + "?", `${r.fix || r.detail} MoCloud runs it now.`, "Do it", "Nah"))) return;
+          b.disabled = true; b.textContent = "Fixing...";
+          try {
+            const out = await devApi("/api/dev/diag/fix", jsonPost({ action: r.action, sure: true }));
+            toast(out.message, true);
+            if (!["restart-server", "restart-pi"].includes(r.action)) setTimeout(diagLoad, 500);
+          } catch (e) { if (e.message !== "locked") toast(e.message, true); b.disabled = false; b.textContent = r.actionLabel; }
+        });
+        row.append(b);
+      }
+      parts.push(row);
+    }
+    if (d.log && d.log.length) {
+      const log = el("details", "diag-log"); log.open = !!logOpen;
+      log.append(el("summary", "", `Log (${d.log.length} lines)`));
+      const pre = el("pre", "", d.log.join("\n")); log.append(pre);
+      parts.push(log);
+    }
+    box.replaceChildren(...parts);
   }
 
   // ---------- End every game (Developer settings only) ----------
