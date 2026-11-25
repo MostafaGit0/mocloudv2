@@ -3154,9 +3154,14 @@ self.onmessage = async (e) => {
   }
 
   // ---------- Storage gauge ----------
+  // Uploads count against the space the moment they're picked: the whole size of every file still going up (a 10 GB
+  // folder takes its 10 GB straight away), from this device and every other device that's uploading rn.
+  const SENDING = ["waiting", "paused", "checking", "ask", "converting", "uploading"];
   function pendingBytes() {
-    return state.queue.filter((q) => ["waiting", "paused", "checking", "ask", "converting", "uploading"].includes(q.status))
-      .reduce((sum, q) => sum + q.file.size, 0);
+    const mine = state.queue.filter((q) => SENDING.includes(q.status)).reduce((sum, q) => sum + q.file.size, 0);
+    let theirs = 0;
+    try { theirs = live.others.flatMap((d) => d.items).filter((i) => SENDING.includes(i.status)).reduce((sum, i) => sum + (i.size || 0), 0); } catch {}
+    return mine + theirs;
   }
 
   function renderGauge() {
@@ -3169,10 +3174,11 @@ self.onmessage = async (e) => {
     $("gaugeReserve").style.width = (red / free) * 100 + "%";
     $("gaugeKaraoke").hidden = !kar;
     if (kar) { $("gaugeKaraoke").style.right = (red / free) * 100 + "%"; $("gaugeKaraoke").style.width = (kar / free) * 100 + "%"; }
-    const left = Math.max(0, limit - state.used);
-    const full = left <= 0;
+    const coming = pendingBytes();
+    const full = limit - state.used <= 0;
+    const left = Math.max(0, limit - state.used - coming);   // wat's left once everything uploading is in
     $("gauge").classList.toggle("is-full", full);
-    $("gaugeUsed").textContent = full ? "Max amount reached" : `${fmtSize(state.used)} used`;
+    $("gaugeUsed").textContent = full ? "Max amount reached" : `${fmtSize(state.used + coming)} used` + (coming ? ` (${fmtSize(coming)} still uploading)` : "");
     $("gaugeLeft").textContent = `${fmtSize(left)} left of ${fmtSize(limit)}`;
     $("gaugeNote").textContent = state.offline
       ? (state.fromCache ? "Last known numbers. MoCloud is offline right now." : "MoCloud is offline right now.")
@@ -13294,6 +13300,7 @@ self.onmessage = async (e) => {
   function liveTake(devices) {
     live.others = (Array.isArray(devices) ? devices : []).filter((d) => d.device !== liveId && d.items && d.items.length);
     renderLive();
+    if (state.limit) renderGauge();   // another device's uploads take their space on the bar too
   }
 
   // Asks the Pi every few seconds (every second while the list is open).
