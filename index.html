@@ -694,6 +694,13 @@
   .subs-row.yes .what b { color: var(--subs-yes); }
   .subs-row .what small { display: block; color: var(--dim); font-size: 13px; }
   .subs-row .link { font-size: 13px; flex: none; }
+  #jobAskDlg { background: var(--panel); border-radius: var(--r-lg); padding: 26px; width: min(400px, 92vw); }
+  #jobAskDlg h3 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+  #jobAskDlg p { margin: 0 0 16px; color: var(--dim); font-size: 14px; }
+  #jobAskDlg .jr-ask { display: flex; flex-direction: column; gap: 8px; }
+  .jr-tabs { display: flex; gap: 4px; margin: 16px 0 6px; padding: 4px; border-radius: 10px; background: var(--panel-2); }
+  .jr-tabs button { flex: 1; padding: 7px 4px; border: 0; border-radius: 7px; background: none; color: var(--dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .jr-tabs button[aria-selected="true"] { background: var(--panel); color: var(--paper); }
   #pinDlg { background: var(--panel); border-radius: var(--r-lg); padding: 26px; width: min(400px, 92vw); }
   #pinDlg h3 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
   #pinDlg p { margin: 0 0 14px; color: var(--dim); font-size: 14px; }
@@ -2469,6 +2476,16 @@
     <div id="subsBody"></div>
   </div>
 </section>
+
+<dialog id="jobAskDlg" aria-labelledby="jobAskTitle">
+  <h3 id="jobAskTitle">Did u apply?</h3>
+  <p>It goes in that tab. U can change it any time.</p>
+  <div class="jr-ask">
+    <button type="button" class="btn" data-s="applied">Yes, I applied</button>
+    <button type="button" class="btn ghost" data-s="later">Not yet, I will later</button>
+    <button type="button" class="btn ghost" data-s="skipped">No, I didn't apply</button>
+  </div>
+</dialog>
 
 <dialog id="pinDlg" aria-labelledby="pinTitle">
   <div id="pinMain">
@@ -6879,7 +6896,7 @@ self.onmessage = async (e) => {
 
   // ---------- Job radar: the same jobs, resumes and questions as the Home screen card on the phone. Needs the pass ----------
   // The pass is checked on the Pi (same one as Developer settings), never here.
-  const jobsUI = { token: "", view: "home", job: null, a: null, skills: null, nums: null, typed: {}, err: "", timer: null, busy: false };
+  const jobsUI = { tab: "applied", left: false, token: "", view: "home", job: null, a: null, skills: null, nums: null, typed: {}, err: "", timer: null, busy: false };
   function jobsCard() {
     return navCard("Job radar", "The jobs it found, their resumes and wat u've applied to. Needs the pass.", unlockJobs, !isUrl(BACKENDS.pi.url));
   }
@@ -6942,7 +6959,8 @@ self.onmessage = async (e) => {
   }
   function jobStatus(j) {
     if (j.status === "applied") return ["Applied", "var(--green)"];
-    if (j.status === "skipped") return ["X'd", "var(--dim)"];
+    if (j.status === "skipped") return ["Didn't apply", "var(--dim)"];
+    if (j.status === "later") return ["Will later", "var(--accent)"];
     if (j.status === "failed") return ["Didn't work", "var(--red)"];
     if (j.status === "making") return ["Making it...", "var(--accent)"];
     return [j.score != null ? `ATS ${j.score}%` : "Ready", "var(--accent)"];
@@ -6986,11 +7004,30 @@ self.onmessage = async (e) => {
         c.append(item);
       }
     }
-    if ((a.applied || []).length) {
-      c.append(el("p", "jr-label", "Applied"));
-      for (const j of a.applied) c.append(jobRow(j));
+    const lists = { applied: a.applied || [], skipped: a.skipped || [], later: a.later || [] };
+    if (lists.applied.length || lists.skipped.length || lists.later.length) {
+      const tabs = el("div", "jr-tabs"); tabs.setAttribute("role", "tablist");
+      for (const [k, t] of [["applied", "Applied"], ["skipped", "Didn't apply"], ["later", "Will later"]]) {
+        const b = el("button", "", `${t} (${lists[k].length})`); b.type = "button"; b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", String(jobsUI.tab === k));
+        b.addEventListener("click", () => { jobsUI.tab = k; renderJobs(); });
+        tabs.append(b);
+      }
+      c.append(tabs);
+      const list = lists[jobsUI.tab];
+      if (!list.length) c.append(el("p", "sub", jobsUI.tab === "applied" ? "Nothing applied to yet." : jobsUI.tab === "skipped" ? "Nothing here." : "Nothing saved for later."));
+      for (const j of list) {
+        if (jobsUI.tab !== "applied") { c.append(jobRow(j)); continue; }
+        const item = el("div", "jr-item");   // the x on Applied: a misclick, into Didn't apply
+        const x = el("button", "jr-x", "✕"); x.type = "button"; x.title = "I didn't apply to this"; x.setAttribute("aria-label", "I didn't apply to this");
+        x.addEventListener("click", async () => {
+          try { await jobsApi("/api/jobs/mark", jsonPost({ id: j.id, status: "skipped" })); await loadJobs(); } catch (e) { toast(e.message, true); }
+        });
+        item.append(jobRow(j), x);
+        c.append(item);
+      }
     }
-    if (!(a.todo || []).length && !(a.applied || []).length && !a.running) c.append(el("p", "sub", "Nothing to apply to rn."));
+    if (!(a.todo || []).length && !lists.applied.length && !lists.skipped.length && !lists.later.length && !a.running) c.append(el("p", "sub", "Nothing to apply to rn."));
     body.replaceChildren(c);
   }
 
@@ -7014,7 +7051,10 @@ self.onmessage = async (e) => {
     apply.addEventListener("click", async () => {
       const w = window.open("", "_blank"); // opened right away so the browser doesn't block it
       await downloadResume(j);
-      if (j.status !== "applied") await markJob(j, "applied");
+      if (j.status !== "applied") {   // asked when u come back, not marked now
+        try { localStorage.setItem(JOB_ASK_KEY, JSON.stringify({ id: j.id, title: j.title || "", company: j.company || "" })); } catch {}
+        jobsUI.left = true;
+      }
       if (w) w.location.href = j.url; else location.href = j.url;
     });
     see.addEventListener("click", async () => {
@@ -7027,7 +7067,7 @@ self.onmessage = async (e) => {
     });
     save.addEventListener("click", () => downloadResume(j));
     const acts = el("div", "jr-acts"); acts.append(apply, see, save);
-    act.append(acts, el("p", "sub", "Apply downloads the resume (so it's ready when the site asks for it), moves the job to Applied, and opens the application. If u end up not sending it, hit Not applied yet."));
+    act.append(acts, el("p", "sub", "Apply downloads the resume (so it's ready when the site asks for it) and opens the application. When u come back, MoCloud asks if u applied."));
     out.push(act);
 
     const ats = el("div", "set-card"); ats.append(el("h3", "", "ATS score"));
@@ -7057,12 +7097,52 @@ self.onmessage = async (e) => {
     out.push(again);
 
     const st = el("div", "set-card");
-    const sb = el("button", "btn ghost", j.status === "applied" ? "Not applied yet" : j.status === "skipped" ? "Bring it back" : "Skip this one"); sb.type = "button";
+    const sb = el("button", "btn ghost", j.status === "applied" ? "Not applied yet" : j.status === "skipped" ? "Back to To apply" : "Didn't apply"); sb.type = "button";
     sb.addEventListener("click", () => markJob(j, j.status === "applied" || j.status === "skipped" ? "ready" : "skipped"));
     st.append(sb);
+    if (j.status === "later") {
+      const back = el("button", "btn ghost", "Back to To apply"); back.type = "button"; back.style.marginLeft = "8px";
+      back.addEventListener("click", () => markJob(j, "ready"));
+      st.append(back);
+    }
     out.push(st);
     return out;
   }
+  // After Apply: when u come back to MoCloud (this tab, or opening the website again), it asks if u applied.
+  const JOB_ASK_KEY = "mocloud-jobs-asking";
+  function jobAsking() { try { return JSON.parse(localStorage.getItem(JOB_ASK_KEY) || "null"); } catch { return null; } }
+  function askApplied() {
+    const q = jobAsking(), d = $("jobAskDlg");
+    if (!q || !q.id || d.open) return;
+    $("jobAskTitle").textContent = `Did u apply to ${q.title || "it"}${q.company ? " at " + q.company : ""}?`;
+    d.showModal();
+  }
+  for (const b of $("jobAskDlg").querySelectorAll("button[data-s]")) {
+    b.addEventListener("click", async () => {
+      const q = jobAsking(), status = b.dataset.s;
+      try { localStorage.removeItem(JOB_ASK_KEY); } catch {}
+      $("jobAskDlg").close();
+      if (!q || !q.id) return;
+      try {
+        let res;
+        try {
+          res = await fetch(BACKENDS.pi.url + "/api/jobs/mark", { method: "POST", headers: { "Content-Type": "application/json", "X-Passcode": piPasscode() }, body: JSON.stringify({ id: q.id, status }) });
+        } catch { throw new Error("Can't reach the Pi rn."); }
+        if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || `The Pi said no (${res.status}).`); }
+        jobsUI.tab = status;
+        if (jobsUI.job && jobsUI.job.id === q.id) jobsUI.job = await res.json().catch(() => jobsUI.job);
+        if (isJobsOpen()) { renderJobs(); loadJobs(); }
+      } catch (e) { toast(e.message, true); }
+    });
+  }
+  $("jobAskDlg").addEventListener("cancel", (e) => e.preventDefault());   // pick one of the three
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { if (jobAsking()) jobsUI.left = true; return; }
+    if (jobsUI.left) { jobsUI.left = false; askApplied(); }
+  });
+  window.addEventListener("focus", () => { if (jobsUI.left && !document.hidden) { jobsUI.left = false; askApplied(); } });
+  if (jobAsking()) setTimeout(askApplied, 1500);   // left the site after hitting Apply, now back
+
   async function resumeBlob(j) {
     try { return await jobsApi(`/api/jobs/${j.id}/resume.pdf`); }
     catch (e) { toast(e.message, true); return null; }
