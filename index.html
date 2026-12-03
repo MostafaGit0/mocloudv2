@@ -655,6 +655,28 @@
   #devPage[hidden] { display: none; }
   #subsPage { position: fixed; inset: 0; z-index: 41; background: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
   #subsPage[hidden] { display: none; }
+  #jobsPage { position: fixed; inset: 0; z-index: 41; background: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
+  #jobsPage[hidden] { display: none; }
+  .jr-line { font-size: 18px; font-weight: 700; margin: 2px 0 0; }
+  .jr-label { font-size: 13px; font-weight: 600; color: var(--dim); margin: 14px 0 4px; }
+  .jr-prob { color: var(--red); font-size: 14px; margin: 6px 0 0; }
+  .jr-link { background: none; border: 0; padding: 6px 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+  .jr-item { display: flex; align-items: center; gap: 8px; }
+  .jr-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 0; background: none; border: 0; color: var(--paper); font: inherit; text-align: left; cursor: pointer; }
+  .jr-row .t { flex: 1; min-width: 0; }
+  .jr-row b { display: block; font-size: 15px; }
+  .jr-row small { display: block; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jr-pill { flex: none; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 99px; background: var(--panel-2); }
+  .jr-x { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--panel-2); color: var(--dim); font-weight: 700; cursor: pointer; }
+  .jr-kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 15px; }
+  .jr-kv span:first-child { color: var(--dim); }
+  .jr-words { margin: 8px 0; font-size: 15px; }
+  .jr-words small { display: block; color: var(--dim); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+  .jr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .jr-picks { display: flex; gap: 8px; margin-top: 8px; }
+  .jr-picks button { flex: 1; padding: 8px; border-radius: 8px; border: 0; background: var(--panel-2); font: inherit; font-weight: 600; cursor: pointer; }
+  .jr-num { display: flex; gap: 8px; margin-top: 8px; }
+  .jr-num input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--paper); font: inherit; }
   /* Subtitle dots: gold = downloaded, steel = not yet. Same colors on the Subtitles page. */
   .subs-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--subs-no); margin-right: 7px; vertical-align: 2px; flex: none; }
   .subs-dot.yes { background: var(--subs-yes); }
@@ -2425,6 +2447,16 @@
       <h2 id="devTitle">Developer settings</h2>
     </div>
     <div id="devBody"></div>
+  </div>
+</section>
+
+<section id="jobsPage" hidden aria-labelledby="jobsTitle">
+  <div class="set-wrap">
+    <div class="set-top">
+      <button type="button" class="btn ghost small set-back" id="jobsBack">&larr; Back</button>
+      <h2 id="jobsTitle">Job radar</h2>
+    </div>
+    <div id="jobsBody"></div>
   </div>
 </section>
 
@@ -6670,6 +6702,7 @@ self.onmessage = async (e) => {
     if (backend.id === "flash") parts.push(dropboxCard(state.dropbox));
     parts.push(aboutCard());
     parts.push(subsCard());
+    parts.push(jobsCard());
     parts.push(devCard());
     parts.push(dnaCard());
     // Lighter download copies last: set once and forget
@@ -6842,6 +6875,292 @@ self.onmessage = async (e) => {
 
   function devCard() {
     return navCard("Developer settings", "Smart Cleanup, where ur space is going, and the speed test. Needs the pass.", unlockDev, !isUrl(BACKENDS.pi.url));
+  }
+
+  // ---------- Job radar: the same jobs, resumes and questions as the Home screen card on the phone. Needs the pass ----------
+  // The pass is checked on the Pi (same one as Developer settings), never here.
+  const jobsUI = { token: "", view: "home", job: null, a: null, skills: null, nums: null, typed: {}, err: "", timer: null, busy: false };
+  function jobsCard() {
+    return navCard("Job radar", "The jobs it found, their resumes and wat u've applied to. Needs the pass.", unlockJobs, !isUrl(BACKENDS.pi.url));
+  }
+  async function unlockJobs() {
+    const pin = await askPin({
+      forgotUrl: BACKENDS.pi.url,
+      verify: async (p) => {
+        let res;
+        try {
+          res = await fetch(BACKENDS.pi.url + "/api/dev/unlock", { method: "POST", headers: { "Content-Type": "application/json", "X-Passcode": piPasscode() }, body: JSON.stringify({ pin: p }) });
+        } catch { throw new Error("Can't reach the Pi rn."); }
+        if (!res.ok) throw await pinError(res);
+        jobsUI.token = (await res.json()).token;
+      },
+    });
+    if (pin) openJobs();
+  }
+  function isJobsOpen() { return !$("jobsPage").hidden; }
+  function openJobs() {
+    $("jobsPage").hidden = false;
+    if (location.hash !== "#jobs") history.pushState({ mocloudJobs: 1 }, "", "#jobs");
+    jobsUI.view = "home"; jobsUI.job = null; jobsUI.err = "";
+    renderJobs(); loadJobs();
+  }
+  function closeJobs(fromHistory) {
+    if (!isJobsOpen()) return;
+    $("jobsPage").hidden = true;
+    clearTimeout(jobsUI.timer);
+    jobsUI.token = ""; jobsUI.a = null; jobsUI.skills = null; jobsUI.nums = null; // the pass is asked again next time
+    if (!fromHistory && location.hash === "#jobs") history.back();
+  }
+  $("jobsBack").addEventListener("click", () => {
+    if (jobsUI.view !== "home") {
+      jobsUI.view = (jobsUI.view === "skills" || jobsUI.view === "nums") && jobsUI.back === "job" && jobsUI.job ? "job" : "home";
+      if (jobsUI.view === "home") jobsUI.job = null;
+      jobsUI.back = ""; renderJobs(); loadJobs(); $("jobsPage").scrollTop = 0;
+    }
+    else closeJobs();
+  });
+  window.addEventListener("popstate", () => { if (location.hash !== "#jobs") closeJobs(true); });
+
+  async function jobsApi(path, options = {}) {
+    let res;
+    try {
+      res = await fetch(BACKENDS.pi.url + path, { ...options, headers: { ...(options.headers || {}), "X-Passcode": piPasscode(), "X-Dev": jobsUI.token } });
+    } catch { throw new Error("Can't reach the Pi rn."); }
+    if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || `The Pi said no (${res.status}).`); }
+    return path.endsWith(".pdf") ? res.blob() : res.json();
+  }
+  async function loadJobs() {
+    clearTimeout(jobsUI.timer);
+    try { jobsUI.a = await jobsApi("/api/jobs"); jobsUI.err = ""; }
+    catch (e) { jobsUI.err = e.message; }
+    if (!isJobsOpen()) return;
+    if (jobsUI.job && jobsUI.a) jobsUI.job = (jobsUI.a.history || []).find((j) => j.id === jobsUI.job.id) || jobsUI.job;
+    if (jobsUI.view === "home" || jobsUI.view === "job") renderJobs();
+    // keep it fresh while it's looking for jobs or making a resume
+    const busy = jobsUI.a && (jobsUI.a.running || (jobsUI.a.history || []).some((j) => j.status === "making"));
+    jobsUI.timer = setTimeout(loadJobs, busy ? 8000 : 60000);
+  }
+  function jobStatus(j) {
+    if (j.status === "applied") return ["Applied", "var(--green)"];
+    if (j.status === "skipped") return ["X'd", "var(--dim)"];
+    if (j.status === "failed") return ["Didn't work", "var(--red)"];
+    if (j.status === "making") return ["Making it...", "var(--accent)"];
+    return [j.score != null ? `ATS ${j.score}%` : "Ready", "var(--accent)"];
+  }
+  function jobRow(j) {
+    const b = el("button", "jr-row"); b.type = "button";
+    const t = el("div", "t"); t.append(el("b", "", j.title || ""), el("small", "", j.company || ""));
+    const [s, c] = jobStatus(j);
+    const pill = el("span", "jr-pill", s); pill.style.color = c;
+    b.append(t, pill);
+    b.addEventListener("click", () => { jobsUI.view = "job"; jobsUI.job = j; renderJobs(); $("jobsPage").scrollTop = 0; });
+    return b;
+  }
+  function jrLink(text, go) { const b = el("button", "jr-link", text); b.type = "button"; b.addEventListener("click", go); return b; }
+  function jrKv(k, v) { const r = el("div", "jr-kv"); r.append(el("span", "", k), el("span", "", v)); return r; }
+  function jrWords(title, list, color) { const d = el("div", "jr-words"); d.append(el("small", "", title)); const t = el("span", "", list.join(", ")); t.style.color = color; d.append(t); return d; }
+
+  function renderJobs() {
+    const body = $("jobsBody");
+    $("jobsTitle").textContent = jobsUI.view === "job" && jobsUI.job ? jobsUI.job.company || "Job" : jobsUI.view === "skills" ? "Ur skills" : jobsUI.view === "nums" ? "Ur numbers" : "Job radar";
+    if (jobsUI.view === "job" && jobsUI.job) return body.replaceChildren(...jobView(jobsUI.job));
+    if (jobsUI.view === "skills") return body.replaceChildren(...skillsView());
+    if (jobsUI.view === "nums") return body.replaceChildren(...numsView());
+    const a = jobsUI.a;
+    if (!a) return body.replaceChildren(card(jobsUI.err ? "Couldn't load it" : "Loading", jobsUI.err || "ii calm one sec"));
+    if (!a.setUp) return body.replaceChildren(card("Job radar isn't set up yet", "Run  sudo mocloud-jobs-setup  on the Pi, then upload ur resume in the app's Settings > Job radar."));
+    const c = el("div", "set-card");
+    c.append(el("h3", "", "Job radar"), el("p", "jr-line", a.running ? (a.step || "Looking for jobs...") : (a.line || "")));
+    for (const p of (a.problems || []).slice(0, 3)) c.append(el("p", "jr-prob", "⚠ " + p));
+    if (a.skillsToCheck > 0) c.append(jrLink(`${a.skillsToCheck} skill${a.skillsToCheck === 1 ? "" : "s"} to check`, () => openJobsSub("skills")));
+    if (a.numbersToAdd > 0) c.append(jrLink(`${a.numbersToAdd} number${a.numbersToAdd === 1 ? "" : "s"} to add to ur resume`, () => openJobsSub("nums")));
+    if ((a.todo || []).length) {
+      c.append(el("p", "jr-label", "To apply"));
+      for (const j of a.todo) {
+        const item = el("div", "jr-item");
+        const x = el("button", "jr-x", "✕"); x.type = "button"; x.title = "Not this one"; x.setAttribute("aria-label", "Not this one");
+        x.addEventListener("click", async () => {
+          try { await jobsApi("/api/jobs/mark", jsonPost({ id: j.id, status: "skipped" })); await loadJobs(); } catch (e) { toast(e.message, true); }
+        });
+        item.append(jobRow(j), x);
+        c.append(item);
+      }
+    }
+    if ((a.applied || []).length) {
+      c.append(el("p", "jr-label", "Applied"));
+      for (const j of a.applied) c.append(jobRow(j));
+    }
+    if (!(a.todo || []).length && !(a.applied || []).length && !a.running) c.append(el("p", "sub", "Nothing to apply to rn."));
+    body.replaceChildren(c);
+  }
+
+  function jobView(j) {
+    const out = [];
+    const top = el("div", "set-card");
+    top.append(el("h3", "", j.title || ""));
+    const co = el("p", "jr-line", j.company || ""); co.style.color = "var(--accent)"; top.append(co);
+    top.append(el("p", "sub", [j.where, j.remote ? "Remote" : "", j.pay].filter(Boolean).join(" · ")));
+    if (j.fit != null) top.append(jrKv("Fit", j.fit + "%"));
+    if (j.fitWhy) top.append(el("p", "", j.fitWhy));
+    if (j.src) top.append(jrKv("Found on", j.src));
+    out.push(top);
+    if (j.status === "failed") { const f = card("Didn't work", j.error || ""); f.querySelector(".sub").style.color = "var(--red)"; out.push(f); return out; }
+    if (j.status === "making") { out.push(card("Making the resume...", "It shows up here in a minute or two.")); return out; }
+
+    const act = el("div", "set-card");
+    const apply = el("button", "btn", j.status === "applied" ? "Open the application again" : "Apply"); apply.type = "button"; apply.disabled = !j.url;
+    const see = el("button", "btn ghost", "See the resume"); see.type = "button";
+    const save = el("button", "btn ghost", "Download it"); save.type = "button";
+    apply.addEventListener("click", async () => {
+      const w = window.open("", "_blank"); // opened right away so the browser doesn't block it
+      await downloadResume(j);
+      if (j.status !== "applied") await markJob(j, "applied");
+      if (w) w.location.href = j.url; else location.href = j.url;
+    });
+    see.addEventListener("click", async () => {
+      const w = window.open("", "_blank");
+      const blob = await resumeBlob(j);
+      if (!blob) { if (w) w.close(); return; }
+      const u = URL.createObjectURL(blob);
+      if (w) w.location.href = u; else window.open(u, "_blank");
+      setTimeout(() => URL.revokeObjectURL(u), 60000);
+    });
+    save.addEventListener("click", () => downloadResume(j));
+    const acts = el("div", "jr-acts"); acts.append(apply, see, save);
+    act.append(acts, el("p", "sub", "Apply downloads the resume (so it's ready when the site asks for it), moves the job to Applied, and opens the application. If u end up not sending it, hit Not applied yet."));
+    out.push(act);
+
+    const ats = el("div", "set-card"); ats.append(el("h3", "", "ATS score"));
+    if (j.score != null) { ats.append(jrKv("ATS match", j.score + "%")); if (j.honestMax != null && j.honestMax > j.score) ats.append(jrKv("Most it could be", j.honestMax + "%")); }
+    ats.append(jrKv("Reads right in an ATS", j.parsesOk === true ? "Yes" : "Check it"));
+    ats.append(jrKv("One page", j.onePage === false ? "No, check it" : "Yes"));
+    if ((j.found || []).length) ats.append(jrWords("In it", j.found, "var(--green)"));
+    if ((j.guessed || []).length) {
+      ats.append(jrWords("Added cuz u very likely know them (brush up before an interview)", j.guessed, "var(--accent)"));
+      ats.append(jrLink("Tell it if u know these", () => openJobsSub("skills")));
+    }
+    if ((j.saidNo || []).length) ats.append(jrWords("In this resume, but u said u don't know them", j.saidNo, "var(--red)"));
+    if ((j.cantAdd || []).length) ats.append(jrWords("Left out (a cert, degree or years u don't have)", j.cantAdd, "var(--dim)"));
+    if ((j.missed || []).length) ats.append(jrWords("Should be in it but aren't", j.missed, "var(--accent)"));
+    for (const n of j.notes || []) ats.append(el("p", "sub", n));
+    ats.append(el("p", "set-note", "The score is read out of the finished PDF the way an ATS reads it: how many of the job's key words are in it. Skills and tools u very likely know get added. It never makes up jobs, titles, dates, degrees, certs or numbers, since those get checked."));
+    out.push(ats);
+
+    const again = el("div", "set-card");
+    const rb = el("button", "btn ghost", "Make this resume again"); rb.type = "button";
+    rb.addEventListener("click", async () => {
+      if (!confirm("Make this resume again? About 1 to 2 cents of ur Claude credits. It goes by everything u've told it about ur skills.")) return;
+      try { jobsUI.job = await jobsApi("/api/jobs/remake", jsonPost({ id: j.id })); toast("Remaking it. It shows up here in a minute or two."); renderJobs(); loadJobs(); }
+      catch (e) { toast(e.message, true); }
+    });
+    again.append(rb, el("p", "sub", "Remakes it with everything u've told it about ur skills since. About 1 to 2 cents of ur Claude credits."));
+    out.push(again);
+
+    const st = el("div", "set-card");
+    const sb = el("button", "btn ghost", j.status === "applied" ? "Not applied yet" : j.status === "skipped" ? "Bring it back" : "Skip this one"); sb.type = "button";
+    sb.addEventListener("click", () => markJob(j, j.status === "applied" || j.status === "skipped" ? "ready" : "skipped"));
+    st.append(sb);
+    out.push(st);
+    return out;
+  }
+  async function resumeBlob(j) {
+    try { return await jobsApi(`/api/jobs/${j.id}/resume.pdf`); }
+    catch (e) { toast(e.message, true); return null; }
+  }
+  async function downloadResume(j) {
+    const blob = await resumeBlob(j);
+    if (!blob) return;
+    const u = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = u; a.download = j.file || "Resume.pdf"; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  }
+  async function markJob(j, status) {
+    try { jobsUI.job = await jobsApi("/api/jobs/mark", jsonPost({ id: j.id, status })); renderJobs(); loadJobs(); }
+    catch (e) { toast(e.message, true); }
+  }
+
+  // Ur skills (the ones it guessed) and ur numbers, same as the phone
+  async function openJobsSub(view) {
+    jobsUI.back = jobsUI.view; jobsUI.view = view; renderJobs(); $("jobsPage").scrollTop = 0;
+    try {
+      if (view === "skills") jobsUI.skills = await jobsApi("/api/jobs/skills");
+      else {
+        jobsUI.nums = await jobsApi("/api/jobs/numbers");
+        while (jobsUI.view === "nums" && jobsUI.nums && jobsUI.nums.making) { renderJobs(); await new Promise((r) => setTimeout(r, 3000)); jobsUI.nums = await jobsApi("/api/jobs/numbers"); }
+      }
+    } catch (e) { toast(e.message, true); }
+    if (jobsUI.view === view) renderJobs();
+  }
+  function skillsView() {
+    const a = jobsUI.skills;
+    if (!a) return [card("Loading", "ii calm one sec")];
+    const set = async (name, answer) => {
+      try { jobsUI.skills = await jobsApi("/api/jobs/skills", jsonPost({ name, answer })); renderJobs(); } catch (e) { toast(e.message, true); }
+    };
+    const c = el("div", "set-card"); c.append(el("h3", "", "Do u know these?"));
+    if (!(a.ask || []).length) c.append(el("p", "sub", "Nothing to check rn."));
+    for (const k of a.ask || []) {
+      const box = el("div", ""); box.style.padding = "8px 0";
+      box.append(jrKv(k.name, `${k.jobs} job${k.jobs === 1 ? "" : "s"} want it`));
+      box.firstChild.firstChild.style.color = "var(--paper)"; box.firstChild.firstChild.style.fontWeight = "600";
+      const picks = el("div", "jr-picks");
+      for (const [label, v, col] of [["Yes", "yes", "var(--green)"], ["A little", "little", "var(--accent)"], ["No", "no", "var(--red)"]]) {
+        const b = el("button", "", label); b.type = "button"; b.style.color = col; b.addEventListener("click", () => set(k.name, v)); picks.append(b);
+      }
+      box.append(picks); c.append(box);
+    }
+    c.append(el("p", "set-note", "It added these on a guess. Ur answer sticks for every resume after this: yes and a little stay on, no never gets added again (or anything that means the same thing)."));
+    const out = [c];
+    if ((a.known || []).length) {
+      const k = el("div", "set-card"); k.append(el("h3", "", "Wat u've told it"));
+      for (const s of a.known) {
+        const r = el("div", "set-row"); r.append(el("span", "", s.name));
+        const sel = el("select", "set-select");
+        for (const [v, t] of [["yes", "Yes"], ["little", "A little"], ["no", "No"], ["forget", "Forget it"]]) { const o = el("option", "", t); o.value = v; o.selected = v === s.answer; sel.append(o); }
+        sel.addEventListener("change", () => set(s.name, sel.value));
+        r.append(sel); k.append(r);
+      }
+      out.push(k);
+    }
+    return out;
+  }
+  function numsView() {
+    const a = jobsUI.nums;
+    if (!a) return [card("Loading", "ii calm one sec")];
+    const items = a.items || [];
+    const waiting = items.filter((n) => !n.a && !n.skip), done = items.filter((n) => n.a || n.skip);
+    const set = async (id, ans, skip) => {
+      try { jobsUI.nums = await jobsApi("/api/jobs/numbers", jsonPost({ id, a: ans, skip })); delete jobsUI.typed[id]; renderJobs(); } catch (e) { toast(e.message, true); }
+    };
+    const row = (n) => {
+      const box = el("div", ""); box.style.padding = "8px 0";
+      box.append(el("b", "", n.q));
+      box.append(el("p", "sub", `${n.where}${n.role ? ", " + n.role : ""}: ${n.bullet}`));
+      const line = el("div", "jr-num");
+      const inp = el("input"); inp.placeholder = n.skip ? "Skipped" : "Like 40, or about 30%"; inp.value = jobsUI.typed[n.id] ?? n.a ?? "";
+      const sv = el("button", "btn small", "Save"); sv.type = "button"; sv.disabled = !inp.value.trim();
+      inp.addEventListener("input", () => { jobsUI.typed[n.id] = inp.value; sv.disabled = !inp.value.trim(); });
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && inp.value.trim()) set(n.id, inp.value, false); });
+      sv.addEventListener("click", () => set(n.id, inp.value, false));
+      line.append(inp, sv);
+      if (!n.a && !n.skip) { const sk = el("button", "btn ghost small", "Skip"); sk.type = "button"; sk.addEventListener("click", () => set(n.id, "", true)); line.append(sk); }
+      box.append(line);
+      return box;
+    };
+    const c = el("div", "set-card"); c.append(el("h3", "", "Add ur numbers"));
+    if (a.making) c.append(el("p", "sub", "Coming up with the questions..."));
+    else if (!waiting.length) c.append(el("p", "sub", "Nothing to answer rn."));
+    for (const n of waiting) c.append(row(n));
+    c.append(el("p", "set-note", "A rough number is fine (about 40, 30%). Every resume after this puts it in that bullet. It never makes numbers up, so a bullet only gets one if u give it here."));
+    const out = [c];
+    if (done.length) { const d = el("div", "set-card"); d.append(el("h3", "", "Answered or skipped")); for (const n of done) d.append(row(n)); out.push(d); }
+    const again = el("div", "set-card");
+    const ab = el("button", "btn ghost", "Ask me again from my resume"); ab.type = "button"; ab.disabled = !!a.making;
+    ab.addEventListener("click", async () => {
+      try { jobsUI.nums = await jobsApi("/api/jobs/numbers/ask", { method: "POST" }); renderJobs(); } catch (e) { toast(e.message, true); }
+    });
+    again.append(ab); out.push(again);
+    return out;
   }
 
   // ---------- The pin: Developer settings and the Flash drive ----------
