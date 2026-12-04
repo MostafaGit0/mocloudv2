@@ -655,6 +655,8 @@
   #devPage[hidden] { display: none; }
   #subsPage { position: fixed; inset: 0; z-index: 41; background: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
   #subsPage[hidden] { display: none; }
+  .term-in { width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--ink); color: var(--paper); font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+  .term-out { -webkit-user-select: text; user-select: text; margin: 10px 0 0; padding: 12px; max-height: 420px; overflow: auto; border-radius: 8px; background: #0b0c10; color: var(--paper); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
   #jobsPage { position: fixed; inset: 0; z-index: 41; background: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
   #jobsPage[hidden] { display: none; }
   .jr-line { font-size: 18px; font-weight: 700; margin: 2px 0 0; }
@@ -667,6 +669,9 @@
   .jr-row b { display: block; font-size: 15px; }
   .jr-row small { display: block; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .jr-pill { flex: none; font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 99px; background: var(--panel-2); }
+  .jr-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 3px; }
+  .jr-ago { font-size: 12px; color: var(--dim); }
+  .jr-tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border: 1px solid; border-radius: 99px; white-space: nowrap; }
   .jr-x { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--panel-2); color: var(--dim); font-weight: 700; cursor: pointer; }
   .jr-kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 15px; }
   .jr-kv span:first-child { color: var(--dim); }
@@ -6965,9 +6970,20 @@ self.onmessage = async (e) => {
     if (j.status === "making") return ["Making it...", "var(--accent)"];
     return [j.score != null ? `ATS ${j.score}%` : "Ready", "var(--accent)"];
   }
+  // Posted 3h ago, plus Apply today (posted in the last day), Crowded and Maybe a ghost job
+  function jobTags(j) {
+    const box = el("span", "jr-tags");
+    const todo = ["ready", "making", "later"].includes(j.status);
+    if (j.postedAgo) box.append(el("span", "jr-ago", j.postedAgo));
+    const tag = (t, c) => { const x = el("span", "jr-tag", t); x.style.color = c; x.style.borderColor = c; box.append(x); };
+    if (j.fresh && todo) tag("Apply today", "var(--red)");
+    if (j.crowded) tag("Crowded", "var(--accent)");
+    if (j.ghost) tag("Maybe a ghost job", "var(--dim)");
+    return box;
+  }
   function jobRow(j) {
     const b = el("button", "jr-row"); b.type = "button";
-    const t = el("div", "t"); t.append(el("b", "", j.title || ""), el("small", "", j.company || ""));
+    const t = el("div", "t"); t.append(el("b", "", j.title || ""), el("small", "", j.company || ""), jobTags(j));
     const [s, c] = jobStatus(j);
     const pill = el("span", "jr-pill", s); pill.style.color = c;
     b.append(t, pill);
@@ -7037,6 +7053,9 @@ self.onmessage = async (e) => {
     top.append(el("h3", "", j.title || ""));
     const co = el("p", "jr-line", j.company || ""); co.style.color = "var(--accent)"; top.append(co);
     top.append(el("p", "sub", [j.where, j.remote ? "Remote" : "", j.pay].filter(Boolean).join(" · ")));
+    top.append(jobTags(j));
+    if (j.crowded) { const x = el("p", "sub", "Crowded: " + j.crowded); x.style.color = "var(--accent)"; top.append(x); }
+    if (j.ghost) top.append(el("p", "sub", "Maybe a ghost job: " + j.ghost));
     if (j.fit != null) top.append(jrKv("Fit", j.fit + "%"));
     if (j.fitWhy) top.append(el("p", "", j.fitWhy));
     if (j.src) top.append(jrKv("Found on", j.src));
@@ -7069,6 +7088,8 @@ self.onmessage = async (e) => {
     const acts = el("div", "jr-acts"); acts.append(apply, see, save);
     act.append(acts, el("p", "sub", "Apply downloads the resume (so it's ready when the site asks for it) and opens the application. When u come back, MoCloud asks if u applied."));
     out.push(act);
+
+    out.push(reachCard(j));
 
     const ats = el("div", "set-card"); ats.append(el("h3", "", "ATS score"));
     if (j.score != null) { ats.append(jrKv("ATS match", j.score + "%")); if (j.honestMax != null && j.honestMax > j.score) ats.append(jrKv("Most it could be", j.honestMax + "%")); }
@@ -7142,6 +7163,39 @@ self.onmessage = async (e) => {
   });
   window.addEventListener("focus", () => { if (jobsUI.left && !document.hidden) { jobsUI.left = false; askApplied(); } });
   if (jobAsking()) setTimeout(askApplied, 1500);   // left the site after hitting Apply, now back
+
+  // Reach out: who to message about the job (LinkedIn searches for the right roles) and wat to say
+  function reachCard(j) {
+    const c = el("div", "set-card"); c.append(el("h3", "", "Reach out"));
+    const r = j.reach;
+    if (!r) {
+      const b = el("button", "btn ghost", "Find who to message"); b.type = "button";
+      b.addEventListener("click", async () => {
+        b.disabled = true; b.textContent = "Working on it...";
+        try { jobsUI.job = await jobsApi("/api/jobs/reach", jsonPost({ id: j.id })); renderJobs(); }
+        catch (e) { toast(e.message, true); b.disabled = false; b.textContent = "Find who to message"; }
+      });
+      c.append(b);
+    } else {
+      if (r.contact) c.append(jrKv("Named in the posting", r.contact));
+      for (const p of r.people || []) {
+        const a = el("a", "jr-link", `Find the ${p.who} on LinkedIn`); a.href = p.link; a.target = "_blank"; a.rel = "noopener";
+        a.style.display = "block"; c.append(a);
+        if (p.why) c.append(el("p", "sub", p.why));
+      }
+      const copyBlock = (title, text) => {
+        if (!text) return;
+        const d = el("div", "jr-words"); d.append(el("small", "", title), el("p", "", text));
+        const b = el("button", "btn ghost small", "Copy it"); b.type = "button";
+        b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(text); toast("Copied."); } catch { toast("Couldn't copy. Select it and copy instead.", true); } });
+        d.append(b); c.append(d);
+      };
+      copyBlock("Connection note", r.note);
+      copyBlock("Message after they connect", r.message);
+    }
+    c.append(el("p", "set-note", "Messaging the recruiter or hiring manager after u apply beats just applying thru the site. It can't see who works there, so it opens LinkedIn's search for the right role at the company and u pick the person."));
+    return c;
+  }
 
   async function resumeBlob(j) {
     try { return await jobsApi(`/api/jobs/${j.id}/resume.pdf`); }
@@ -8397,6 +8451,7 @@ self.onmessage = async (e) => {
     $("devPage").hidden = true;
     clearTimeout(devUI.timer);
     devUI.token = ""; // the pass is asked again next time
+    if (devUI.termEl) { devUI.termEl.remove(); devUI.termEl = null; }   // the Terminal locks again too
     if (!fromHistory && location.hash === "#dev") history.back();
   }
   $("devBack").addEventListener("click", () => closeDev());
@@ -8434,7 +8489,7 @@ self.onmessage = async (e) => {
   }
 
   function renderDev() {
-    const parts = [locCard(), speedCard(), diagCard(), fanCard(), endGamesCard(), restartCard(), offCard(), claudeCard(), ttCostCard()];
+    const parts = [locCard(), speedCard(), diagCard(), termCard(), fanCard(), endGamesCard(), restartCard(), offCard(), claudeCard(), ttCostCard()];
     const C = devUI.clean;
     if (!C) parts.push(card(devUI.err ? "Couldn't load it" : "Loading", devUI.err || "ii calm one sec"));
     else {
@@ -8516,6 +8571,75 @@ self.onmessage = async (e) => {
       parts.push(log);
     }
     box.replaceChildren(...parts);
+  }
+
+  // ---------- Terminal (Developer settings): run a command on the Pi and see wat it printed ----------
+  // A Mac line that starts with "ssh mostafapi@..." works too: the Pi just runs the part inside the quotes.
+  function termCard() {
+    if (devUI.termEl) return devUI.termEl;
+    const c = card("Terminal", "Runs a command on the Pi as ur Pi user (so sudo works like over ssh) and shows wat it printed. One command at a time, nothing that waits for u to type (nano, top, a setup that asks questions), and it stops after 2 minutes.");
+    const box = el("div", "term");
+    const inp = el("textarea", "term-in"); inp.rows = 2; inp.placeholder = "Paste or type a command"; inp.spellcheck = false;
+    inp.setAttribute("autocapitalize", "off"); inp.setAttribute("autocomplete", "off");
+    const go = el("button", "btn", "Run it"); go.type = "button";
+    const clear = el("button", "btn ghost", "Clear"); clear.type = "button";
+    const out = el("pre", "term-out"); out.hidden = true;
+    // On the website the Terminal asks for the pass again before it opens (checked on the Pi, never here)
+    const unlock = el("button", "btn", "Unlock the terminal"); unlock.type = "button";
+    unlock.addEventListener("click", async () => {
+      const ok = await askPin({
+        forgotUrl: BACKENDS.pi.url,
+        verify: async (p) => {
+          let res;
+          try {
+            res = await fetch(BACKENDS.pi.url + "/api/dev/unlock", { method: "POST", headers: { "Content-Type": "application/json", "X-Passcode": piPasscode() }, body: JSON.stringify({ pin: p }) });
+          } catch { throw new Error("Can't reach the Pi rn."); }
+          if (!res.ok) throw await pinError(res);
+          devUI.token = (await res.json()).token;
+        },
+      });
+      if (!ok) return;
+      unlock.remove();
+      box.hidden = false;
+      inp.focus();
+    });
+    const run = async () => {
+      const cmd = inp.value.trim();
+      if (!cmd || go.disabled) return;
+      go.disabled = true; go.textContent = "Running...";
+      try {
+        const r = await devApi("/api/dev/terminal", jsonPost({ cmd }));
+        const end = r.stopped ? "stopped after 2 minutes" : r.code === 0 ? "done" : `ended with code ${r.code}`;
+        out.textContent += `$ ${r.cmd}\n${r.out || "(nothing printed)"}${r.out.endsWith("\n") ? "" : "\n"}[${end} · ${r.secs}s${r.cut ? " · only the end is shown" : ""}]\n\n`;
+        out.hidden = false; copy.hidden = false; out.scrollTop = out.scrollHeight;
+        inp.value = "";
+      } catch (e) { if (e.message !== "locked") toast(e.message, true); }
+      go.disabled = false; go.textContent = "Run it";
+    };
+    go.addEventListener("click", run);
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); run(); } });
+    clear.addEventListener("click", () => { out.textContent = ""; out.hidden = true; copy.hidden = true; });
+    // Paste and copy buttons, for phones and tablets (long-press paste in the box works too)
+    const paste = el("button", "btn ghost", "Paste"); paste.type = "button";
+    paste.addEventListener("click", async () => {
+      try { const t = await navigator.clipboard.readText(); if (t) { inp.value = t.trim(); inp.focus(); } }
+      catch { toast("The browser didn't allow pasting. Long-press the box and tap Paste instead.", true); }
+    });
+    const copy = el("button", "btn ghost", "Copy the output"); copy.type = "button"; copy.hidden = true;
+    copy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(out.textContent.trim()); toast("Copied."); }
+      catch {
+        const r = document.createRange(); r.selectNodeContents(out);
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        toast("Selected it. Tap Copy.", true);
+      }
+    });
+    const acts = el("div", "jr-acts"); acts.append(go, paste, copy, clear);
+    box.append(inp, acts, out);
+    box.hidden = true;
+    c.append(unlock, box);
+    devUI.termEl = c;
+    return c;
   }
 
   // ---------- End every game (Developer settings only) ----------
