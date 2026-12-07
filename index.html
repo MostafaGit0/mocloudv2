@@ -4372,6 +4372,7 @@ self.onmessage = async (e) => {
     if (state.offline || document.visibilityState !== "visible") return;
     try {
       const data = await api("/api/files");
+      lastFetched = Date.now();
       if (from_ok(data)) {
         state.sysFiles = (data.files || []).filter(isSys);
         if (backend.id === "pi" && data.clock && data.clock.now) state.piClock = { skew: data.clock.now * 1000 - Date.now(), tz: data.clock.tz || "", offset: data.clock.offset || 0 };
@@ -4380,7 +4381,7 @@ self.onmessage = async (e) => {
     await syncProgress(force);
   }
   const from_ok = (d) => d && Array.isArray(d.files);
-  setInterval(() => { if (!prog.saving) progressPeek(); }, 20000);
+  setInterval(() => { if (!prog.saving && Date.now() - lastFetched > 25000) progressPeek(); }, 30000);   // (skipped if the list was just fetched)
 
   // Keeps track while a video plays, and starts it where you left off.
   function trackProgress(f, v) {
@@ -5806,7 +5807,7 @@ self.onmessage = async (e) => {
   }
 
   // While the Pi is fixing videos, check back every few seconds so they appear when done.
-  let fixPoll = null;
+  let fixPoll = null, lastDrawn = "", lastFetched = 0;
   function watchFixes() {
     clearTimeout(fixPoll);
     const waitingPics = piMakesThumbs() && state.thumbsPending > 0; // the Pi is still making pictures
@@ -5814,16 +5815,22 @@ self.onmessage = async (e) => {
     const ytBusy = (state.youtube || []).some((j) => j.state !== "failed");
     const joining = (state.merges || []).some((j) => j.state === "queued" || j.state === "working");
     if ((ytBusy || joining) && !state.offline) {
-      fixPoll = setTimeout(() => refresh().catch(() => {}), 2500);
+      fixPoll = setTimeout(() => refresh(true).catch(() => {}), 2500);
     } else if (((state.processing && state.processing.length) || waitingPics) && !state.offline) {
-      fixPoll = setTimeout(() => refresh().catch(() => {}), 4000);
+      fixPoll = setTimeout(() => refresh(true).catch(() => {}), 4000);
     } else if (subsBusy && !state.offline) {
-      fixPoll = setTimeout(() => refresh().catch(() => {}), 6000);
+      fixPoll = setTimeout(() => refresh(true).catch(() => {}), 6000);
     }
   }
 
-  async function refresh() {
+  // quiet: the check-back while the Pi's busy (only redraws the library if something actually changed)
+  async function refresh(quiet) {
     const data = await api("/api/files");
+    lastFetched = Date.now();
+    // Wat the library's drawn from (minus the Pi's clock and other devices' live uploads, which change every time):
+    // while the Pi's busy this runs every few seconds, and redrawing the whole library each time when nothing
+    // changed made scrolling jump and pictures blink.
+    const sig = backend.id + "|" + JSON.stringify(data, (k, v) => (k === "clock" || k === "live") ? undefined : v);
     // The passcode worked: kept under the Pi's name, so every part of the site that talks to the Pi has it
     if (backend.id === "pi" && state.passcode) { try { localStorage.setItem("mocloud-passcode-pi", state.passcode); } catch {} }
     const all = data.files || [];
@@ -5861,7 +5868,8 @@ self.onmessage = async (e) => {
     shareKnownThumbs();
     warmThumbs();
     renderGauge();
-    renderLibrary();
+    const drawn = sig + "|" + state.metaKey + "|" + state.offline;
+    if (!quiet || drawn !== lastDrawn) { lastDrawn = drawn; renderLibrary(); }
     renderQueue();
     watchFixes();
     noticeSubs();
@@ -7802,10 +7810,14 @@ self.onmessage = async (e) => {
         if (best.sc + 0.1 < now + (TRIP_SHAPES.find((x) => box.classList.contains(x[0]) && x[0])?.[2] || 0)) tripPlace(true);
       }, 160);
     };
-    new MutationObserver((list) => {
+    const obs = new MutationObserver((list) => {
+      if (!trip.box) {   // the trip's over: stop watching the page (it was watching every change on every screen for good)
+        obs.disconnect(); removeEventListener("scroll", look, { capture: true }); trip.watching = false; return;
+      }
       if (list.every((m) => trip.box && (trip.box.contains(m.target) || m.target === trip.box))) return;   // just the bar's own words updating
       look();
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open", "class", "style"] });
+    });
+    obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open", "class", "style"] });
     addEventListener("scroll", look, { capture: true, passive: true });
   }
   function tripSpot(box, W, H, put, items) {   // the opened-up card: the emptiest spot for it
