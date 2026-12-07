@@ -4266,25 +4266,28 @@ self.onmessage = async (e) => {
   // storage (a small file next to the folder list), so you can stop on one device and carry on
   // on another. Each storage (Pi, flash drive) has its own.
   const PROG_NAME = "mocloud-progress.json";
-  const prog = { map: {}, remoteKey: null, dirty: false, timer: null, saving: false, again: false };
+  const prog = { map: {}, remoteKey: null, merged: new Set(), dirty: false, timer: null, saving: false, again: false };
+  // Saved spots are stamped in the Pi's time, so a device with its clock ahead can't keep beating every other device.
+  const progNow = () => Date.now() + (state.piClock ? state.piClock.skew : 0);
   const progLocalKey = () => "mocloud-progress-" + backend.id;
   function progLoadLocal() {
     try {
       const s = JSON.parse(localStorage.getItem(progLocalKey()) || "null");
       Object.assign(prog, { map: (s && s.map) || {}, remoteKey: (s && s.remoteKey) || null, dirty: !!(s && s.dirty) });
-    } catch { Object.assign(prog, { map: {}, remoteKey: null, dirty: false }); }
+      prog.merged = new Set(Array.isArray(s && s.merged) ? s.merged : prog.remoteKey ? [prog.remoteKey] : []);
+    } catch { Object.assign(prog, { map: {}, remoteKey: null, merged: new Set(), dirty: false }); }
     // Once: this browser's old list of videos played from a playlist goes into their saved spots (so it's synced).
     try {
       const old = JSON.parse(localStorage.getItem("mocloud-via-playlist") || "null");
       if (Array.isArray(old)) {
-        for (const k of old) if (prog.map[k] && !prog.map[k].pl) { prog.map[k] = { ...prog.map[k], pl: true, at: Date.now() }; prog.dirty = true; }
+        for (const k of old) if (prog.map[k] && !prog.map[k].pl) { prog.map[k] = { ...prog.map[k], pl: true, at: progNow() }; prog.dirty = true; }
         localStorage.removeItem("mocloud-via-playlist");
         progSaveLocal();
       }
     } catch {}
   }
   function progSaveLocal() {
-    try { localStorage.setItem(progLocalKey(), JSON.stringify({ map: prog.map, remoteKey: prog.remoteKey, dirty: prog.dirty })); } catch {}
+    try { localStorage.setItem(progLocalKey(), JSON.stringify({ map: prog.map, remoteKey: prog.remoteKey, merged: [...prog.merged], dirty: prog.dirty })); } catch {}
   }
   const getProg = (key) => prog.map[key] || null;
   // "Finished" means within the last 2 minutes (or last 8% of a short video).
@@ -4296,7 +4299,7 @@ self.onmessage = async (e) => {
       if (!old || !old.t) return;
       t = 0;
     }
-    prog.map[key] = { t: done ? 0 : Math.floor(t), d: Math.round(d), at: Date.now(), done: done || !!(old && old.done) };
+    prog.map[key] = { t: done ? 0 : Math.floor(t), d: Math.round(d), at: progNow(), done: done || !!(old && old.done) };
     if (playingFromList.has(key)) prog.map[key].pl = true;   // played from a playlist: saved with the spot, so every device keeps it out of Continue watching
     prog.dirty = true;
     progSaveLocal();
@@ -4306,30 +4309,38 @@ self.onmessage = async (e) => {
     prog.timer = setTimeout(syncProgress, ms);
   }
   // Brings in what other devices saved (newest wins, video by video) and saves ours.
-  async function syncProgress() {
+  // Every copy on the Pi gets read, not just the newest: two devices saving at about the same time each leave a copy,
+  // and only reading the newest meant the other device's spots got deleted without ever being read.
+  // force: read the newest copy again even if it's been read (the Refresh button).
+  async function syncProgress(force) {
     prog.timer = null;
     if (prog.saving) { prog.again = true; return; }
     prog.saving = true;
     const from = backend;
     try {
       const copies = state.sysFiles.filter((f) => f.name === PROG_NAME).sort(newestFirst);
-      const newest = copies[0];
-      if (newest && newest.key !== prog.remoteKey && !state.offline) {
-        const res = await fetch(fileUrl(newest.key), { cache: "no-store" });
-        if (from !== backend) return;
-        if (res.ok) {
-          const remote = ((await res.json()) || {}).map || {};
-          let changed = false;
-          for (const [k, r] of Object.entries(remote)) {
+      if (!state.offline) {
+        const toRead = copies.filter((c) => !prog.merged.has(c.key) || (force && c === copies[0]));
+        let changed = false;
+        for (const c of toRead.slice().reverse()) {   // oldest first, so the newest copy has the last say on a tie
+          const res = await fetch(fileUrl(c.key), { cache: "no-store" }).catch(() => null);
+          if (from !== backend) return;
+          if (!res || !res.ok) continue;
+          const remote = ((await res.json().catch(() => null)) || {}).map || {};
+          const ahead = progNow() + 120000;   // stamped in the future (a device with its clock ahead): counts as now
+          for (const [k, r0] of Object.entries(remote)) {
+            if (!r0) continue;
+            const r = (r0.at || 0) > ahead ? { ...r0, at: progNow() } : r0;
             const mine = prog.map[k];
-            if (r && (!mine || (r.at || 0) > (mine.at || 0))) { prog.map[k] = r; changed = true; }
+            if (!mine || (r.at || 0) > (mine.at || 0)) { prog.map[k] = r; changed = true; }
           }
-          for (const k of Object.keys(prog.map)) if (!(k in remote)) { prog.dirty = true; break; }
-          for (const [k, mine] of Object.entries(prog.map)) if (remote[k] && (mine.at || 0) > (remote[k].at || 0)) prog.dirty = true;
-          prog.remoteKey = newest.key;
-          progSaveLocal();
-          if (changed && !$("player").open) renderLibrary();
+          for (const [k, mine] of Object.entries(prog.map)) if (!remote[k] || (mine.at || 0) > (remote[k].at || 0)) { prog.dirty = true; break; }
+          prog.merged.add(c.key);
         }
+        if (copies.length > 1) prog.dirty = true;   // more than one copy: put them back together into one
+        if (copies[0]) prog.remoteKey = copies[0].key;
+        if (toRead.length) progSaveLocal();
+        if (changed && !$("player").open) renderLibrary();
       }
       if (prog.dirty && !state.offline) {
         if (!state.fromCache) { // forget videos that were deleted
@@ -4340,8 +4351,13 @@ self.onmessage = async (e) => {
         const rec = await putSmallFile(PROG_NAME, JSON.stringify({ v: 1, map: prog.map }), "application/json");
         if (from !== backend) return;
         prog.remoteKey = rec.key;
+        prog.merged.add(rec.key);
+        // Only copies that were read go: one that showed up since (another device) stays till it's read.
+        const old = state.sysFiles.filter((x) => x.name === PROG_NAME && x.key !== rec.key && prog.merged.has(x.key));
+        state.sysFiles = state.sysFiles.filter((x) => !(x.name === PROG_NAME && (x.key === rec.key || prog.merged.has(x.key)))).concat(rec && rec.name ? [rec] : []);
+        for (const f of old) await deleteSysFile(f.key).catch(() => {});
+        prog.merged = new Set([...prog.merged].filter((k) => k === rec.key || state.sysFiles.some((x) => x.key === k)));
         progSaveLocal();
-        for (const f of state.sysFiles.filter((x) => x.name === PROG_NAME && x.key !== rec.key)) await deleteSysFile(f.key).catch(() => {});
       }
     } catch (e) {
       prog.dirty = true; progSaveLocal(); // tried again on the next save
@@ -4350,6 +4366,21 @@ self.onmessage = async (e) => {
       if (prog.again) { prog.again = false; scheduleProgSync(1000); }
     }
   }
+  // Just the file list (for the newest copy of the progress file) and the spots in it, every 20 seconds while the page
+  // is open: something watched on another device shows up in Continue watching here without doing anything.
+  async function progressPeek(force) {
+    if (state.offline || document.visibilityState !== "visible") return;
+    try {
+      const data = await api("/api/files");
+      if (from_ok(data)) {
+        state.sysFiles = (data.files || []).filter(isSys);
+        if (backend.id === "pi" && data.clock && data.clock.now) state.piClock = { skew: data.clock.now * 1000 - Date.now(), tz: data.clock.tz || "", offset: data.clock.offset || 0 };
+      }
+    } catch {}
+    await syncProgress(force);
+  }
+  const from_ok = (d) => d && Array.isArray(d.files);
+  setInterval(() => { if (!prog.saving) progressPeek(); }, 20000);
 
   // Keeps track while a video plays, and starts it where you left off.
   function trackProgress(f, v) {
@@ -4510,7 +4541,7 @@ self.onmessage = async (e) => {
       if (meta) meta.textContent = kind === "next" ? "Next episode" : `${fmtLength(Math.max(0, p.d - p.t))} left`;
       const rm = document.createElement("button"); rm.className = "link"; rm.textContent = "Remove from row";
       rm.addEventListener("click", () => {
-        prog.map["dismiss:" + (showIdOfName(f.name) || f.key)] = { at: Date.now() };
+        prog.map["dismiss:" + (showIdOfName(f.name) || f.key)] = { at: progNow() };
         prog.dirty = true; progSaveLocal(); scheduleProgSync(1500);
         renderLibrary();
       });
@@ -6527,6 +6558,7 @@ self.onmessage = async (e) => {
     let watched = false;
     $("pStage").querySelectorAll("video").forEach((v) => { if (v._saveProgress) { v._saveProgress(); watched = true; } });
     if (watched) { scheduleProgSync(800); setTimeout(renderLibrary, 0); } // progress bars and Continue watching
+    shuffleKeys = []; queueFrom = ""; queueLoop = "off";   // closed by hand: the playlist's over, so the next thing played isn't counted as from it
     if (fsElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     player.f = null;
     $("pStage").querySelectorAll("video").forEach((v) => { if (v._local) URL.revokeObjectURL(v._local); if (v._subsUrl) URL.revokeObjectURL(v._subsUrl); });
@@ -14102,7 +14134,8 @@ self.onmessage = async (e) => {
     // Name order, so episodes upload 1, 2, 3 ... 10 rather than 1, 10, 2.
     const files = Array.from(fileList).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     for (const file of files) {
-      if (file.name.startsWith(".") || (!isVideo(file) && !isImage(file) && backend.id !== "flash")) { skipped++; continue; } // dot files are system leftovers
+      // Subtitle files go up too: the Pi puts each with its episode (or holds it till the episode's there) and it leaves the file list.
+      if (file.name.startsWith(".") || (!isVideo(file) && !isImage(file) && !/\.(srt|vtt|ass|ssa)$/i.test(file.name) && backend.id !== "flash")) { skipped++; continue; } // dot files are system leftovers
       // FAIL-SAFE (browser side): never queue past the limit.
       // The same file already waiting in line, or already in MoCloud: dropped straight away.
       const asName = asNames.get(file) || "";
@@ -14116,7 +14149,7 @@ self.onmessage = async (e) => {
     }
     if (added && state.offline) toast("MoCloud is offline. These will upload by themselves once it's back. Keep this tab open.", true);
     else if (blocked) toast(added ? "Not everything fits. The rest was left out so storage stays under the limit." : "Max amount reached. Delete something to upload more.", true);
-    else if (skipped) toast("Only videos and photos can be uploaded.", true);
+    else if (skipped) toast("Only videos, photos and subtitles (.srt) can be uploaded.", true);
     else if (dupes.length) toast(dupes.length === 1 ? `Skipped ${dupes[0]}, it's alr in MoCloud.` : `Skipped ${dupes.length} files that are alr in MoCloud.`);
     renderQueue();
     runQueue();
@@ -14597,7 +14630,7 @@ self.onmessage = async (e) => {
   // Catches up with ur other devices: wat's been watched, uploaded, moved or deleted.
   $("refreshBtn").addEventListener("click", async () => {
     const b = $("refreshBtn"); b.disabled = true;
-    try { await refresh(); await syncProgress(); renderLibrary(); toast("Caught up"); }
+    try { await refresh(); await progressPeek(true); renderLibrary(); toast("Caught up"); }
     catch (e) { toast(e.message || "Couldn't reach MoCloud rn.", true); }
     finally { b.disabled = false; }
   });
