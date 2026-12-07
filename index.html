@@ -655,6 +655,11 @@
   #devPage[hidden] { display: none; }
   #subsPage { position: fixed; inset: 0; z-index: 41; background: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
   #subsPage[hidden] { display: none; }
+  .diag-pre { margin: 4px 0 6px; padding: 8px 10px; border-radius: 8px; background: var(--ink); font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text; }
+  .diag-ev summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--dim); margin: 4px 0; }
+  .diag-ai { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); font-size: 13px; }
+  .diag-ai b { color: var(--accent); }
+  .diag-ai p { margin: 4px 0; }
   .term-in { width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--ink); color: var(--paper); font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
   .term-out { -webkit-user-select: text; user-select: text; margin: 10px 0 0; padding: 12px; max-height: 420px; overflow: auto; border-radius: 8px; background: #0b0c10; color: var(--paper); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
   #jobsPage { position: fixed; inset: 0; z-index: 41; background: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
@@ -6580,6 +6585,8 @@ self.onmessage = async (e) => {
     pmini.nodes = [...$("pStage").childNodes];
     b.querySelector(".pmini-hold").append(...pmini.nodes);
     pmini.v = v; pmini.on = true;
+    // Out of the full player: its spot goes in now, so Continue watching has it the second u leave
+    if (v._saveProgress) { v._saveProgress(); scheduleProgSync(800); setTimeout(renderLibrary, 0); }
     b.querySelector(".pmini-open b").textContent = $("pTitle").textContent;
     ["timeupdate", "play", "pause", "ended", "durationchange"].forEach((e) => v.addEventListener(e, pminiTick));
     if (fsElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
@@ -8508,6 +8515,9 @@ self.onmessage = async (e) => {
   // fixes have a button that runs the fix after u confirm. The card's kept between redraws so the log stays open.
   const DIAG_DOT = { ok: "#7ac38f", warn: "#e8c07a", fail: "#e07a7a", skip: "#8a8f9c" };
   const DIAG_WORD = { ok: "Passed", warn: "Look at this", fail: "Failed", skip: "Skipped" };
+  const DIAG_NEEDS = { button: "The button below fixes it", restart: "Restarting MoCloud fixes it",
+    installer: "Running the installer u have again fixes it", "new-installer": "Needs a new installer (a bug in MoCloud's code): send Claude the report",
+    you: "Something on ur end" };
   function diagCard() {
     if (!devUI.diagEl) {
       devUI.diagEl = card("Diagnostics", "Runs a test on every part of MoCloud: the Pi, the connection, videos, subtitles, karaoke, AI, MoMaps, notifications, the job radar and games. Nothing it does costs money.");
@@ -8546,8 +8556,45 @@ self.onmessage = async (e) => {
       const dot = el("span", "diag-dot"); dot.style.background = DIAG_DOT[r.status];
       top.append(dot, el("b", "", `${r.group}: ${r.name}`), el("span", "diag-st", DIAG_WORD[r.status]));
       row.append(top, el("p", "diag-what", `Tests: ${r.what}`), el("p", "diag-detail", r.detail));
+      if (r.cause) row.append(el("p", "diag-detail", `Why it's happening: ${r.cause}`));
       if (r.why) row.append(el("p", "diag-why", `Why it matters: ${r.why}`));
+      if ((r.files || []).length) {
+        row.append(el("p", "diag-why", "Files and parts involved"), el("pre", "diag-pre", r.files.join("\n")));
+      }
+      if ((r.evidence || []).length) {
+        const det = el("details", "diag-ev"); det.append(el("summary", "", `Details (${r.evidence.length})`), el("pre", "diag-pre", r.evidence.join("\n")));
+        row.append(det);
+      }
+      if (DIAG_NEEDS[r.needs]) { const n = el("p", "diag-fix", "Fix: " + DIAG_NEEDS[r.needs]); n.style.color = r.needs === "new-installer" ? "var(--red)" : r.needs === "you" ? "var(--dim)" : "var(--green)"; row.append(n); }
       if (r.fix) row.append(el("p", "diag-fix", `How to fix: ${r.fix}`));
+      if (r.ai) {
+        const ai = el("div", "diag-ai");
+        ai.append(el("b", "", `Gemini's take (${r.ai.sure} confidence)`), el("p", "", r.ai.summary));
+        if (r.ai.cause) ai.append(el("p", "", "Cause: " + r.ai.cause));
+        if ((r.ai.files || []).length) ai.append(el("pre", "diag-pre", r.ai.files.join("\n")));
+        const n = el("p", "", "Fix: " + (DIAG_NEEDS[r.ai.needs] || r.ai.needsLine)); n.style.fontWeight = "700"; ai.append(n);
+        if (r.ai.fix) ai.append(el("p", "", r.ai.fix));
+        row.append(ai);
+      }
+      const acts = el("div", "jr-acts");
+      if (r.status === "fail" || r.status === "warn") {
+        const why = el("button", "btn ghost small", devUI.explaining === r.id ? "Figuring it out..." : r.ai ? "Ask again" : "Figure out why"); why.type = "button";
+        why.disabled = !!devUI.explaining;
+        why.addEventListener("click", async () => {
+          devUI.explaining = r.id; diagPaint();
+          try { await devApi("/api/dev/diag/explain", jsonPost({ id: r.id })); } catch (e) { if (e.message !== "locked") toast(e.message, true); }
+          devUI.explaining = ""; diagLoad();
+        });
+        acts.append(why);
+        if (r.report) {
+          const cp = el("button", "btn ghost small", "Copy report"); cp.type = "button";
+          cp.addEventListener("click", async () => {
+            try { await navigator.clipboard.writeText((r.ai && r.ai.report) || r.report); toast("Copied. Paste it to Claude."); }
+            catch { toast("Couldn't copy. Open Details and copy it by hand.", true); }
+          });
+          acts.append(cp);
+        }
+      }
       if (r.action) {
         const b = el("button", "btn diag-act", d.fixing === r.action ? "Fixing..." : r.actionLabel); b.type = "button";
         b.disabled = !!d.fixing;
@@ -8560,8 +8607,9 @@ self.onmessage = async (e) => {
             if (!["restart-server", "restart-pi"].includes(r.action)) setTimeout(diagLoad, 500);
           } catch (e) { if (e.message !== "locked") toast(e.message, true); b.disabled = false; b.textContent = r.actionLabel; }
         });
-        row.append(b);
+        acts.prepend(b);
       }
+      if (acts.childNodes.length) row.append(acts);
       parts.push(row);
     }
     if (d.log && d.log.length) {
