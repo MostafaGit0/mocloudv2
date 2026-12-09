@@ -9579,15 +9579,15 @@ self.onmessage = async (e) => {
   // Every file's identity on the Pi: its fingerprint, wat's inside, where it came from, wat was made
   // from it, its versions and history, and how it's linked to other files (shown as a graph).
   const DNA_COLORS = { video: "#E8C07A", audio: "#38BDF8", image: "#4ADE80", subtitle: "#F472B6", thumbnail: "#94A3B8",
-    lyrics: "#FB923C", document: "#A3A3A3", source: "#FF3B30" };
+    lyrics: "#FB923C", document: "#A3A3A3", source: "#FF3B30", old_subtitle: "#9D6B8A" };
   const DNA_KIND_NAME = { video: "Video", audio: "Audio", image: "Photo", subtitle: "Subtitles", thumbnail: "Thumbnail", lyrics: "Lyrics",
-    document: "File", source: "YouTube" };
+    document: "File", source: "YouTube", old_subtitle: "Old subtitles (replaced, kept)" };
   const DNA_OPS = { remux: "Put in an MP4 box, picture and sound copied", sound_fix: "Sound fixed so browsers play it",
     picture_redo: "Picture redone so it plays everywhere", subtitles_added: "Subtitles added inside the video",
     subtitles_download: "Subtitles downloaded", subtitles_from_file: "Subtitles taken out of the file", thumbnail: "Thumbnail made",
     transcode: "Lighter download copy made", audio_extract: "Audio pulled out as an MP3", instrumental_match: "Instrumental found and lined up",
-    lyrics_lookup: "Lyrics found", replace: "Replaced it" };
-  const DNA_EVENTS = { upload: "Uploaded", youtube: "Saved from a link", converted: "Converted into the copy in MoCloud",
+    lyrics_lookup: "Lyrics found", replace: "Replaced it", subs_replaced: "Subtitles replaced (the old ones are kept)" };
+  const DNA_EVENTS = { subs_replaced: "Replaced by new subtitles, kept here", upload: "Uploaded", youtube: "Saved from a link", converted: "Converted into the copy in MoCloud",
     processed: "Changed by MoCloud", new_version: "New version saved", fingerprinted: "Fingerprinted", found: "Found on the drive",
     integrity_changed: "Changed without MoCloud doing it", integrity_accepted: "Marked as fine", deleted: "Deleted", missing: "Went missing from the drive",
     made: "Made", added: "Added" };
