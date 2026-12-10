@@ -2541,7 +2541,7 @@
     <p id="pinText" hidden></p>
     <input type="password" id="pinInput" inputmode="numeric" autocomplete="off" aria-label="Pass">
     <p id="pinErr" role="alert"></p>
-    <div class="pin-acts"><button type="button" class="link push" id="pinForgot">Forgot pass</button><button type="button" class="btn ghost" id="pinCancel">Nah</button><button type="button" class="btn" id="pinGo">Unlock</button></div>
+    <div class="pin-acts"><button type="button" class="link push" id="pinForgot">Forgot pass</button><button type="button" class="btn ghost" id="pinCancel">Nah</button><button type="button" class="btn ghost" id="pinTouch" hidden>Use Touch ID</button><button type="button" class="btn" id="pinGo">Unlock</button></div>
   </div>
   <div id="pinForgotAsk" hidden>
     <h3>Forgot the pass?</h3>
@@ -7339,6 +7339,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
   async function unlockJobs() {
     const pin = await askPin({
       forgotUrl: BACKENDS.pi.url,
+      touch: async () => { jobsUI.token = await touchUnlock(); },
       verify: async (p) => {
         let res;
         try {
@@ -7830,9 +7831,10 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
   // Checked on the Pi, never in this page (anyone can read a website's code). After 5 wrong
   // tries the Pi locks it for 15 minutes. "Forgot pass" has the Pi email it, only ever to Mo.
   const MASKED_EMAIL = "b*********1010@gmail.com";
-  function askPin({ title = "wats the pass gang", text = "", verify, forgotUrl }) {
+  function askPin({ title = "wats the pass gang", text = "", verify, forgotUrl, touch }) {
     return new Promise((resolve) => {
       const d = $("pinDlg"), input = $("pinInput"), err = $("pinErr");
+      $("pinTouch").hidden = !(touch && touchReady());
       $("pinTitle").textContent = title; $("pinText").textContent = text; $("pinText").hidden = !text;
       input.value = ""; err.textContent = ""; $("pinMain").hidden = false; $("pinForgotAsk").hidden = true;
       let busy = false;
@@ -7849,6 +7851,13 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
         } finally { busy = false; $("pinGo").disabled = false; }
       };
       const onKey = (e) => { if (e.key === "Enter") go(); };
+      const useTouch = async () => {
+        if (busy) return;
+        busy = true; err.textContent = ""; $("pinTouch").disabled = true;
+        try { await touch(); finish("touch"); }
+        catch (e) { err.textContent = e.name === "NotAllowedError" ? "Touch ID was cancelled. Try again or type the pass." : (e.message || "Touch ID didn't work. Type the pass."); }
+        finally { busy = false; $("pinTouch").disabled = false; }
+      };
       const cancel = () => finish(null);
       const forgot = () => { $("pinMain").hidden = true; $("pinForgotAsk").hidden = false; $("pinForgotText").textContent = `Send the pass to ${MASKED_EMAIL}?`; };
       const back = () => { $("pinMain").hidden = false; $("pinForgotAsk").hidden = true; input.focus(); };
@@ -7867,12 +7876,14 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
         $("pinGo").removeEventListener("click", go); input.removeEventListener("keydown", onKey);
         $("pinCancel").removeEventListener("click", cancel); $("pinForgot").removeEventListener("click", forgot);
         $("pinBack").removeEventListener("click", back); $("pinSend").removeEventListener("click", send);
+        $("pinTouch").removeEventListener("click", useTouch);
         d.removeEventListener("cancel", onEsc);
       }
       const onEsc = (e) => { e.preventDefault(); cancel(); };
       $("pinGo").addEventListener("click", go); input.addEventListener("keydown", onKey);
       $("pinCancel").addEventListener("click", cancel); $("pinForgot").addEventListener("click", forgot);
       $("pinBack").addEventListener("click", back); $("pinSend").addEventListener("click", send);
+      $("pinTouch").addEventListener("click", useTouch);
       d.addEventListener("cancel", onEsc);
       if (!d.open) d.showModal();
       input.focus();
@@ -8961,6 +8972,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
   async function unlockDev() {
     const pin = await askPin({
       forgotUrl: BACKENDS.pi.url,
+      touch: async () => { devUI.token = await touchUnlock(); },
       verify: async (p) => {
         let res;
         try {
@@ -8990,6 +9002,79 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
   $("devBack").addEventListener("click", () => closeDev());
   window.addEventListener("popstate", () => { if (location.hash !== "#dev") closeDev(true); });
 
+  // Touch ID for the pass: the Mac's chip signs a one-time code from the Pi after Touch ID (a passkey). Set up once
+  // in Developer settings. The pass is never saved in the browser; this only remembers which key is this browser's.
+  const TOUCH_KEY = "mocloud-touchid";
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+  function touchId() { try { return localStorage.getItem(TOUCH_KEY) || ""; } catch { return ""; } }
+  function touchCan() { return !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext); }
+  function touchReady() { return touchCan() && !!touchId(); }
+  async function touchUnlock() {
+    const id = touchId();
+    let res;
+    try { res = await fetch(BACKENDS.pi.url + "/api/passkey/challenge", { method: "POST", headers: { "X-Passcode": piPasscode() } }); }
+    catch { throw new Error("Can't reach the Pi rn."); }
+    const c = await res.json().catch(() => ({}));
+    if (!res.ok) throw await pinError(res);
+    if (!(c.have || []).includes(id)) {
+      try { localStorage.removeItem(TOUCH_KEY); } catch {}
+      $("pinTouch").hidden = true;
+      throw new Error("Touch ID isn't set up for this browser anymore. Type the pass, then set it up again in Developer settings.");
+    }
+    const cred = await navigator.credentials.get({ publicKey: { challenge: unb64u(c.challenge), rpId: location.hostname,
+      allowCredentials: [{ type: "public-key", id: unb64u(id) }], userVerification: "required", timeout: 60000 } });
+    const r = cred.response;
+    try {
+      res = await fetch(BACKENDS.pi.url + "/api/passkey/unlock", { method: "POST", headers: { "Content-Type": "application/json", "X-Passcode": piPasscode() },
+        body: JSON.stringify({ id: b64u(cred.rawId), clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature) }) });
+    } catch { throw new Error("Can't reach the Pi rn."); }
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || "Touch ID didn't work. Type the pass.");
+    return out.token;
+  }
+  function touchCard() {
+    if (devUI.touchEl) return devUI.touchEl;   // made once, so the page refreshing doesn't reset it mid tap
+    const c = devUI.touchEl = card("Touch ID for the pass", "");
+    const paint = () => {
+      c.querySelectorAll(".touch-x").forEach((x) => x.remove());
+      const add = (n) => { n.classList.add("touch-x"); c.append(n); };
+      if (!touchCan()) return add(el("p", "sub", "This browser can't use Touch ID here. It works in Safari or Chrome on a Mac with Touch ID, on the website's https link."));
+      if (touchId()) {
+        add(el("p", "sub", "On. When MoCloud asks for the pass in this browser, tap Use Touch ID instead of typing it."));
+        const off = el("button", "btn ghost", "Turn it off for this browser"); off.type = "button";
+        off.addEventListener("click", async () => {
+          try { await devApi("/api/dev/passkey/remove", jsonPost({ id: touchId() })); } catch (e) { if (e.message === "locked") return; toast(e.message, true); return; }
+          try { localStorage.removeItem(TOUCH_KEY); } catch {}
+          toast("Touch ID's off for this browser. U can also delete the MoCloud passkey in the Passwords app."); paint();
+        });
+        add(off);
+        return;
+      }
+      add(el("p", "sub", "Unlock the pass with Touch ID in this browser instead of typing it. The pass itself is never saved here, and u get an email when it's set up."));
+      const on = el("button", "btn", "Use Touch ID for the pass"); on.type = "button";
+      on.addEventListener("click", async () => {
+        on.disabled = true;
+        try {
+          const b = await devApi("/api/dev/passkey/begin", { method: "POST" });
+          const cred = await navigator.credentials.create({ publicKey: {
+            rp: { name: "MoCloud", id: location.hostname }, user: { id: unb64u(b.user), name: "MoCloud pass", displayName: "MoCloud pass" },
+            challenge: unb64u(b.challenge), pubKeyCredParams: [{ type: "public-key", alg: -7 }], timeout: 60000, attestation: "none",
+            authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" } } });
+          const r = cred.response;
+          const name = /Mac/.test(navigator.userAgent) ? "Mac" : "This computer";
+          const out = await devApi("/api/dev/passkey/add", jsonPost({ clientDataJSON: b64u(r.clientDataJSON), attestationObject: b64u(r.attestationObject), name }));
+          try { localStorage.setItem(TOUCH_KEY, out.id); } catch {}
+          toast("Touch ID's on. Next time MoCloud asks for the pass, tap Use Touch ID."); paint();
+        } catch (e) {
+          if (e.message !== "locked") toast(e.name === "NotAllowedError" ? "Touch ID was cancelled." : (e.message || "Couldn't set up Touch ID."), true);
+        } finally { on.disabled = false; }
+      });
+      add(on);
+    };
+    paint();
+    return c;
+  }
   async function devApi(path, options = {}) {
     let res;
     try {
@@ -9022,7 +9107,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
   }
 
   function renderDev() {
-    const parts = [locCard(), speedCard(), backupCard(), diagCard(), termCard(), fanCard(), endGamesCard(), restartCard(), offCard(), claudeCard(), ttCostCard()];
+    const parts = [locCard(), speedCard(), touchCard(), backupCard(), diagCard(), termCard(), fanCard(), endGamesCard(), restartCard(), offCard(), claudeCard(), ttCostCard()];
     const C = devUI.clean;
     if (!C) parts.push(card(devUI.err ? "Couldn't load it" : "Loading", devUI.err || "ii calm one sec"));
     else {
@@ -9207,6 +9292,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     unlock.addEventListener("click", async () => {
       const ok = await askPin({
         forgotUrl: BACKENDS.pi.url,
+        touch: async () => { devUI.token = await touchUnlock(); },
         verify: async (p) => {
           let res;
           try {
@@ -10192,7 +10278,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     if (!isSettingsOpen()) document.body.classList.remove("no-scroll");
     if (!fromHistory && location.hash === "#about") history.back();
   }
-  const SITE_VERSION = "16.8";   // this website (goes up with each MoCloud update that changes it)
+  const SITE_VERSION = "16.9";   // this website (goes up with each MoCloud update that changes it)
   let aboutPiVersion = "";
   function aboutRender() {
     const q = $("aboutFind").value.trim().toLowerCase();
