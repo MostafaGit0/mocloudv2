@@ -848,6 +848,29 @@
   .pl-ghost { position: fixed; z-index: 95; transform: translate(-50%, -120%); padding: 8px 12px; border-radius: 6px; background: var(--paper); color: var(--ink); font-weight: 600; font-size: 14px; pointer-events: none; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #karInfo { background: var(--panel); border-radius: 10px; padding: 22px; width: min(620px, 94vw); max-height: 86vh; }
   #karInfo h3 { margin: 0 0 10px; font-size: 20px; }
+  #learnDlg { background: var(--panel); border-radius: var(--r-lg); padding: 22px; width: min(640px, 94vw); max-height: 88vh; display: none; flex-direction: column; gap: 12px; }
+  #learnDlg[open] { display: flex; }
+  #learnDlg h3 { margin: 0; font-size: 19px; }
+  #learnHead { color: var(--dim); font-size: 13px; }
+  #learnBody { overflow: auto; min-height: 120px; }
+  .learn-line { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--paper); padding: 10px 8px; border-radius: 8px; cursor: pointer; font: inherit; }
+  .learn-line:hover, .learn-line.now { background: var(--panel2); }
+  .learn-line small { display: block; color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .learn-line .en { display: block; color: var(--dim); font-size: 14px; margin-top: 2px; }
+  .learn-open { background: var(--panel2); border-radius: 10px; padding: 12px; margin: 4px 0 10px; }
+  .learn-word { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+  .learn-word:first-child { border-top: 0; }
+  .learn-word div { flex: 1; }
+  .learn-word b { font-size: 17px; }
+  .learn-word .rd { color: var(--accent); font-size: 12px; display: block; }
+  .learn-word .nt { color: var(--dim); font-size: 12px; display: block; }
+  .learn-muted { color: var(--dim); }
+  #coverDlg { background: var(--panel); border-radius: var(--r-lg); padding: 22px; width: min(640px, 94vw); max-height: 88vh; display: none; flex-direction: column; gap: 12px; }
+  #coverDlg[open] { display: flex; }
+  #coverDlg h3 { margin: 0; font-size: 19px; }
+  #coverBody { overflow: auto; line-height: 1.5; user-select: text; }
+  #coverBody p { margin: 0 0 12px; }
+  .learn-open h4 { margin: 10px 0 2px; font-size: 13px; color: var(--dim); font-weight: 600; }
   .kar-info-body { overflow-y: auto; max-height: calc(86vh - 130px); padding-right: 4px; margin-bottom: 14px; }
   .kar-info-body h4 { margin: 18px 0 6px; font-size: 15px; color: var(--accent); }
   .kar-info-body p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; color: var(--paper); }
@@ -1962,6 +1985,8 @@
   .sel-acts button[hidden] { display: none; }
   .sel-acts .danger { color: var(--red); }
   body.selecting #grid { padding-bottom: 120px; }
+  .sel-only { display: none; }
+  body.selecting .sel-only { display: block; margin: 0 0 10px; }
   #ytSaveAs { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--ink); color: var(--paper); font-size: 15px; margin-bottom: 4px; }
 
   /* The mini bar: a video still playing after u close it (tap it to go back) */
@@ -2213,6 +2238,19 @@
   <div class="dlg-acts"><button class="btn" id="karInfoClose">Got it</button></div>
 </dialog>
 
+<dialog id="learnDlg" aria-labelledby="learnTitle">
+  <h3 id="learnTitle">Learn</h3>
+  <div id="learnHead"></div>
+  <div id="learnBody"></div>
+  <div class="dlg-acts"><span class="push"><button class="link" id="learnSaved">Saved words</button></span><button class="btn" id="learnClose">Close</button></div>
+</dialog>
+
+<dialog id="coverDlg" aria-labelledby="coverTitle">
+  <h3 id="coverTitle">Cover letter</h3>
+  <div id="coverBody"></div>
+  <div class="dlg-acts"><span class="push"><button class="link" id="coverRedo">Write a different one</button></span><button class="btn ghost" id="coverCopy">Copy it</button><button class="btn ghost" id="coverSave">Download it</button><button class="btn" id="coverClose">Close</button></div>
+</dialog>
+
 <dialog id="plPickDlg" aria-labelledby="plPickTitle">
   <h3 id="plPickTitle"></h3>
   <div class="pl-choices" id="plPickList"></div>
@@ -2241,7 +2279,7 @@
 <dialog id="info">
   <h3 id="infoTitle"></h3>
   <dl id="infoList"></dl>
-  <div class="info-acts"><button class="btn ghost" id="infoClose">Close</button><button class="link" id="infoFindSubs" hidden>Find subtitles</button><button class="link" id="infoWhisper" hidden>Redo subtitles with Whisper</button><button class="link" id="infoEleven" hidden>Subtitles test: ElevenLabs</button><button class="link" id="infoSrt" hidden>Add a subtitle file (.srt)</button><input type="file" id="infoSrtFile" accept=".srt,.vtt,.ass,.ssa" hidden><button class="link" id="infoDna" hidden>File DNA</button></div>
+  <div class="info-acts"><button class="btn ghost" id="infoClose">Close</button><button class="link" id="infoFindSubs" hidden>Find subtitles</button><button class="link" id="infoWhisper" hidden>Redo subtitles with Whisper</button><button class="link" id="infoEleven" hidden>Subtitles test: ElevenLabs</button><button class="link" id="infoSrt" hidden>Add a subtitle file (.srt)</button><button class="link" id="infoOldSubs" hidden>Older subtitles</button><button class="link" id="infoLearn" hidden>Learn while watching</button><input type="file" id="infoSrtFile" accept=".srt,.vtt,.ass,.ssa" hidden><button class="link" id="infoDna" hidden>File DNA</button></div>
 </dialog>
 
 <section id="settingsPage" hidden aria-labelledby="setTitle">
@@ -3186,7 +3224,8 @@ self.onmessage = async (e) => {
         clearTimeout(timer);
       }
       if (from !== backend) throw switchedError(); // the answer is for the storage you just left
-      if (!res || GATEWAY.includes(res.status)) {
+      const ours = res && GATEWAY.includes(res.status) && (await res.clone().json().catch(() => ({}))).mocloud;   // the Pi answered with a reason
+      if (!res || (GATEWAY.includes(res.status) && !ours)) {
         // One quick retry in case it was a blip, then switch the page to offline mode.
         // No answer in time, but the server still answers its quick health check: it's just busy
         // (usually the drive busy saving). Wait and try again instead of calling it offline.
@@ -4078,6 +4117,165 @@ self.onmessage = async (e) => {
     } catch (e) { toast(e.message || "Couldn't add those subtitles.", true); }
   });
 
+  // Puts older subtitles (kept when they got replaced) back on a video. The ones it has now are kept too.
+  async function useOldSubs(key, name) {
+    try {
+      await api("/api/subs/old/use", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, name }) });
+      toast("Putting those subtitles back. The ones it has now are kept too.");
+      await refresh();
+    } catch (e) { toast(e.message || "Couldn't put those subtitles back.", true); }
+  }
+  // Learn while watching: for shows in another language. Whisper (on the Pi) writes down wat's said, in the language
+  // it's said in, next to the English. Tap a line to see each word, how it sounds and wat it means; save words.
+  function lel(tag, props, ...kids) {   // a small element maker for Learn: props, then text or elements
+    const e = document.createElement(tag);
+    Object.assign(e, props || {});
+    for (const k of kids) if (k !== "" && k != null) e.append(k);
+    return e;
+  }
+  const learn = { f: null, st: null, timer: 0, open: -1 };
+  function learnLang(code) {
+    if (!code || code === "?") return "its language";
+    try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) || code; } catch { return code; }
+  }
+  function learnEnglish(c) {
+    return ((learn.st && learn.st.en) || []).filter((e) => e.a < c.b + 0.2 && e.b > c.a - 0.2).map((e) => e.text).join(" ");
+  }
+  function learnPlayAt(f, t) {
+    $("learnDlg").close();
+    openPlayer(f);
+    let tries = 0;
+    const go = () => {
+      const v = $("pStage").querySelector("video");
+      if (!v) { if (++tries < 40) setTimeout(go, 100); return; }
+      const jump = () => { v.currentTime = Math.max(0, t - 0.3); const n = $("pResume"); if (n) n.hidden = true; };
+      if (v.readyState >= 1) jump(); else v.addEventListener("loadedmetadata", jump, { once: true });
+    };
+    go();
+  }
+  async function openLearn(f) {
+    learn.f = f; learn.st = null; learn.open = -1;
+    $("learnTitle").textContent = "Learn · " + titleOf(f);
+    $("learnHead").textContent = "";
+    $("learnBody").replaceChildren(lel("p", { className: "learn-muted" }, "Loading..."));
+    $("learnSaved").onclick = () => learnSavedShow();
+    $("learnClose").onclick = () => $("learnDlg").close();
+    $("learnDlg").onclose = () => { clearTimeout(learn.timer); learn.f = null; };
+    if (!$("learnDlg").open) $("learnDlg").showModal();
+    await learnLoad();
+  }
+  async function learnLoad() {
+    const f = learn.f;
+    if (!f) return;
+    clearTimeout(learn.timer);
+    try { learn.st = await api("/api/learn?key=" + encodeURIComponent(f.key)); }
+    catch (e) { return $("learnBody").replaceChildren(lel("p", {}, e.message || "Couldn't reach the Pi.")); }
+    if (learn.f !== f) return;
+    learnPaint();
+    if (learn.st.state === "queued" || learn.st.state === "listening") learn.timer = setTimeout(learnLoad, 4000);
+  }
+  async function learnStart() {
+    try {
+      learn.st = await api("/api/learn/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: learn.f.key }) });
+      learnPaint(); learn.timer = setTimeout(learnLoad, 4000);
+    } catch (e) { toast(e.message || "Couldn't ask the Pi.", true); }
+  }
+  function learnPaint() {
+    const s = learn.st, body = $("learnBody");
+    if (s.state === "ready" && s.lines) {
+      $("learnHead").textContent = `${learnLang(s.lang)} · ${s.lines.length} lines · tap one`;
+      const p = prog.map[learn.f.key], now = p && p.t > 5 ? p.t : -1;
+      let nowAt = -1;
+      const rows = s.lines.map((c, i) => {
+        if (now >= 0 && c.a <= now) nowAt = i;
+        const en = learnEnglish(c);
+        const b = lel("button", { className: "learn-line" }, lel("small", {}, fmtLength(c.a)), c.text, en ? lel("span", { className: "en" }, en) : "");
+        b.onclick = () => learnOpenLine(i, b);
+        return b;
+      });
+      body.replaceChildren(...rows);
+      if (nowAt >= 0) { rows[nowAt].classList.add("now"); rows[nowAt].scrollIntoView({ block: "center" }); }
+      return;
+    }
+    if (s.state === "queued" || s.state === "listening") {
+      $("learnHead").textContent = "";
+      return body.replaceChildren(lel("p", {}, s.msg || "Whisper is on it"), lel("p", { className: "learn-muted" }, "U can close this. It keeps going on the Pi."));
+    }
+    $("learnHead").textContent = "";
+    const btn = lel("button", { className: "btn" }, s.state === "failed" ? "Try again" : "Start");
+    btn.onclick = learnStart;
+    body.replaceChildren(
+      lel("p", {}, "Whisper listens to this episode on the Pi and writes down every line in the language it's spoken in, next to the English. Then tap any line to see each word."),
+      s.state === "failed" ? lel("p", { className: "learn-muted" }, s.msg) : "", btn);
+  }
+  async function learnOpenLine(i, row) {
+    const old = $("learnBody").querySelector(".learn-open");
+    if (old) old.remove();
+    if (learn.open === i) { learn.open = -1; return; }
+    learn.open = i;
+    const c = learn.st.lines[i], lang = learn.st.lang, f = learn.f;
+    const box = lel("div", { className: "learn-open" }, lel("p", { className: "learn-muted" }, "Breaking it down..."));
+    row.after(box);
+    const play = lel("button", { className: "link" }, "Play from here");
+    play.onclick = () => learnPlayAt(f, c.a);
+    let b;
+    try {
+      b = await api("/api/learn/words", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: c.text, lang, en: learnEnglish(c) }) });
+    } catch (e) { return box.replaceChildren(lel("p", {}, e.message || "Couldn't break it down rn."), play); }
+    if (learn.open !== i) return;
+    const words = b.words.map((w) => {
+      const save = lel("button", { className: "link" }, "Save");
+      save.onclick = async () => {
+        try {
+          await api("/api/learn/save", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...w, lang, line: c.text, from: titleOf(f) }) });
+          save.textContent = "Saved"; save.disabled = true;
+        } catch (e) { toast(e.message || "Couldn't save it.", true); }
+      };
+      return lel("div", { className: "learn-word" }, lel("div", {}, lel("b", {}, w.word), w.reading ? lel("span", { className: "rd" }, w.reading) : "",
+        w.meaning, w.note ? lel("span", { className: "nt" }, w.note) : ""), save);
+    });
+    box.replaceChildren(...words, lel("h4", {}, "Word for word"), lel("div", {}, b.literal), lel("h4", {}, "In normal English"), lel("div", {}, b.natural), lel("p", {}, play));
+  }
+  async function learnSavedShow() {
+    clearTimeout(learn.timer); learn.open = -1;
+    $("learnTitle").textContent = "Saved words";
+    $("learnHead").textContent = "";
+    if (!$("learnDlg").open) { $("learnClose").onclick = () => $("learnDlg").close(); $("learnDlg").showModal(); }
+    let words;
+    try { words = (await api("/api/learn/saved")).words || []; } catch (e) { return $("learnBody").replaceChildren(lel("p", {}, e.message || "Couldn't reach the Pi.")); }
+    const back = learn.f;
+    $("learnSaved").textContent = back ? "Back to the lines" : "Saved words";
+    $("learnSaved").onclick = () => { $("learnSaved").textContent = "Saved words"; if (back) openLearn(back); };
+    if (!words.length) return $("learnBody").replaceChildren(lel("p", { className: "learn-muted" }, "No words yet. Tap a line in Learn, then Save next to a word."));
+    const byLang = {};
+    words.slice().sort((a, b) => b.at - a.at).forEach((w) => (byLang[w.lang] = byLang[w.lang] || []).push(w));
+    const out = [];
+    Object.keys(byLang).sort().forEach((lg) => {
+      out.push(lel("h4", {}, `${learnLang(lg)} · ${byLang[lg].length}`));
+      byLang[lg].forEach((w) => {
+        const off = lel("button", { className: "link" }, "Take off");
+        off.onclick = async () => {
+          try { await api("/api/learn/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: w.id, remove: true }) }); learnSavedShow(); }
+          catch (e) { toast(e.message || "Couldn't take it off.", true); }
+        };
+        out.push(lel("div", { className: "learn-word" }, lel("div", {}, lel("b", {}, w.word), w.reading ? lel("span", { className: "rd" }, w.reading) : "",
+          w.meaning, w.line ? lel("span", { className: "nt" }, w.line) : "", w.from ? lel("span", { className: "nt" }, w.from) : ""), off));
+      });
+    });
+    $("learnBody").replaceChildren(...out);
+  }
+
+  async function pickOldSubs(f) {
+    let list;
+    try { list = (await api("/api/subs/old?key=" + encodeURIComponent(f.key))).old || []; } catch (e) { return toast(e.message || "Couldn't reach the Pi.", true); }
+    if (!list.length) return toast("No older subtitles kept for this one yet.");
+    const opts = list.map((o) => [o.name, new Date(o.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) +
+      " · replaced cuz " + (o.why || "new ones came in")]);
+    const pick = await askChoice("Older subtitles for " + titleOf(f) + " (the ones it has now are kept too)", opts);
+    if (pick) useOldSubs(f.key, pick);
+  }
+
   // Has Whisper (on the Pi) write one video's subtitles, replacing any it has.
   async function whisperSubs(f) {
     try {
@@ -4491,6 +4689,172 @@ self.onmessage = async (e) => {
     dailyMark(DAILY.map((k) => k[0]));
     if (!state.view) renderLibrary();
   }
+  // ---------- Phone as a remote: this page tells the Pi wat it's playing and does wat the phone says ----------
+  // (MoCloud on the iPhone: Modes > Remote.) Play / pause, back and forward 10, the slider, volume, next and close.
+  const remote = { id: "", seen: 0 };
+  try { remote.id = sessionStorage.getItem("mocloud-remote-id") || ""; } catch {}
+  if (!remote.id) { remote.id = "w" + Math.random().toString(36).slice(2, 12); try { sessionStorage.setItem("mocloud-remote-id", remote.id); } catch {} }
+  function remoteName() {
+    const ua = navigator.userAgent;
+    const where = /iPad/.test(ua) ? "iPad" : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows PC" : /Android/.test(ua) ? "Android" : /CrOS/.test(ua) ? "Chromebook" : /Linux/.test(ua) ? "TV or Linux" : "browser";
+    const app = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "the browser";
+    return `Website on ${where} (${app})`;
+  }
+  const remoteVideo = () => (pmini.on && pmini.v) || $("pStage").querySelector("video");
+  async function remoteFetch(path, opt = {}) {
+    if (!isUrl(BACKENDS.pi.url) || !piPasscode()) throw new Error("no pi");
+    const r = await fetch(BACKENDS.pi.url + path, { ...opt, headers: { ...(opt.headers || {}), "X-Passcode": piPasscode(), "Content-Type": "application/json" } });
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }
+  async function remoteReport() {
+    const v = remoteVideo(), f = player.f;
+    const st = { title: f ? titleOf(f) : "", t: v ? v.currentTime || 0 : 0, d: v && isFinite(v.duration) ? v.duration : 0,
+      playing: !!(v && !v.paused && !v.ended), volume: v ? v.volume : 1, muted: !!(v && v.muted), video: !!v,
+      next: !!(f && !f._dl && nextEpisodeOf(f)) };
+    remote.seen = Date.now();
+    try { await remoteFetch("/api/remote/state", { method: "POST", body: JSON.stringify({ id: remote.id, name: remoteName(), state: st }) }); } catch {}
+  }
+  function remoteDo(c) {
+    const v = remoteVideo();
+    switch (c.cmd) {
+      case "toggle": if (v) { if (v.paused) v.play().catch(() => {}); else v.pause(); } break;
+      case "play": if (v) v.play().catch(() => {}); break;
+      case "pause": if (v) v.pause(); break;
+      case "back": if (v) v.currentTime = Math.max(0, v.currentTime - 10); break;
+      case "forward": if (v) v.currentTime = Math.min((v.duration || 1e9) - 0.5, v.currentTime + 10); break;
+      case "seek": if (v && isFinite(Number(c.value))) v.currentTime = Math.max(0, Number(c.value)); break;
+      case "volume": if (v && isFinite(Number(c.value))) { v.volume = Math.min(1, Math.max(0, Number(c.value))); v.muted = false; } break;
+      case "mute": if (v) v.muted = !v.muted; break;
+      case "next": { const n = player.f && nextEpisodeOf(player.f); if (n) openPlayer(n); break; }
+      case "close": if (pmini.on) pminiStop(); else if ($("player").open) $("player").close(); break;
+    }
+  }
+  (async function remoteLoop() {
+    for (;;) {
+      if (backend.id !== "pi" || state.offline || !isUrl(BACKENDS.pi.url) || !piPasscode()) { await new Promise((r) => setTimeout(r, 5000)); continue; }
+      try {
+        const r = await remoteFetch("/api/remote/wait?id=" + encodeURIComponent(remote.id));
+        if ((r.cmds || []).length) { for (const c of r.cmds) remoteDo(c); setTimeout(remoteReport, 250); }
+      } catch { await new Promise((r) => setTimeout(r, 4000)); }
+    }
+  })();
+  setInterval(() => {   // every 2 seconds while something's playing or the page is in front, otherwise every 15
+    const busy = !!remoteVideo() || document.visibilityState === "visible";
+    if (busy || Date.now() - remote.seen > 15000) remoteReport();
+  }, 2000);
+
+  // ---------- Ramadan mode: on Home for the whole month (Umm al-Qura calendar), gone after Eid ----------
+  // Suhoor (Fajr) and iftar (Maghrib) for Jersey City with ISNA angles, a countdown, and a juz a day of the Quran
+  // (tap one when u've read it; the same on every device).
+function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
+  const rad = (d) => d * Math.PI / 180, deg = (r) => r * 180 / Math.PI;
+  const noon = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
+  const tz = -noon.getTimezoneOffset() / 60;
+  const y = noon.getFullYear(), m = noon.getMonth() + 1, d = noon.getDate();
+  const a = Math.floor((14 - m) / 12), yy = y + 4800 - a, mm = m + 12 * a - 3;
+  const jd = d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045 - lng / 360;
+  const D = jd - 2451545.0;
+  const g = rad((357.529 + 0.98560028 * D) % 360), q = (280.459 + 0.98564736 * D) % 360;
+  const L = rad(q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)), e = rad(23.439 - 0.00000036 * D);
+  const RA = (deg(Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L))) / 15 + 24) % 24;
+  const decl = Math.asin(Math.sin(e) * Math.sin(L));
+  let eqt = q / 15 - RA; eqt = ((eqt + 12) % 24 + 24) % 24 - 12;
+  const dhuhr = 12 + tz - lng / 15 - eqt;
+  const T = (ang) => deg(Math.acos((-Math.sin(rad(ang)) - Math.sin(decl) * Math.sin(rad(lat))) / (Math.cos(decl) * Math.cos(rad(lat))))) / 15;
+  const at = (h) => new Date(noon.getFullYear(), noon.getMonth(), noon.getDate(), 0, 0, Math.round(h * 3600));
+  return { fajr: at(dhuhr - T(fajrAngle)), maghrib: at(dhuhr + T(0.833)) };
+}
+  function ramadanToday() {
+    try {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-u-ca-islamic-umalqura", { day: "numeric", month: "numeric", year: "numeric" })
+        .formatToParts(new Date()).map((x) => [x.type, x.value]));
+      return Number(p.month) === 9 ? { year: parseInt(p.year, 10), day: Number(p.day) } : null;
+    } catch { return null; }
+  }
+  const ramadan = { done: null, asked: 0, timer: null };
+  function ramadanCard() {
+    const r = ramadanToday();
+    if (!r) return null;
+    if (!ramadan.done && Date.now() - ramadan.asked > 60000) {
+      ramadan.asked = Date.now();
+      api("/api/ramadan?year=" + r.year).then((o) => { ramadan.done = new Set(o.done || []); if (!state.view) renderLibrary(); }).catch(() => {});
+    }
+    const done = ramadan.done || new Set();
+    const now = new Date(), t = prayerTimes(now), t2 = prayerTimes(new Date(now.getTime() + 86400000));
+    const left = (ms) => { const m = Math.max(1, Math.floor(ms / 60000)), h = Math.floor(m / 60); return h ? `${h}h ${m % 60}m` : `${m}m`; };
+    const hm = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const head = now < t.fajr ? `${left(t.fajr - now)} till suhoor ends` : now < t.maghrib ? `${left(t.maghrib - now)} till iftar` : `Iftar's done. ${left(t2.fajr - now)} till suhoor ends`;
+    const c = el("div", "set-card");
+    const top = el("small", "", `Ramadan, day ${r.day} · Jersey City`); top.style.color = "var(--accent)";
+    c.append(top, el("h3", "", head));
+    c.append(jrKv("Suhoor ends", hm(now < t.fajr ? t.fajr : t2.fajr)), jrKv("Iftar", hm(now < t.maghrib ? t.maghrib : t2.maghrib)));
+    const today = Math.min(r.day, 30);
+    c.append(el("p", "sub", `Quran: ${done.size} of 30 juz · ${done.has(today) ? "today's done" : "today: juz " + today}`));
+    const grid = el("div"); grid.style.cssText = "display:grid;grid-template-columns:repeat(10,1fr);gap:6px;margin-top:6px";
+    for (let j = 1; j <= 30; j++) {
+      const b = el("button", "chip", String(j)); b.type = "button";
+      b.setAttribute("aria-pressed", String(done.has(j)));
+      b.setAttribute("aria-label", `Juz ${j}${done.has(j) ? ", read" : ""}${j === today ? ", today's" : ""}`);
+      if (j === today) b.style.outline = "2px solid var(--accent)";
+      b.addEventListener("click", async () => {
+        try {
+          const o = await api("/api/ramadan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ year: r.year, juz: j, done: !done.has(j) }) });
+          ramadan.done = new Set(o.done || []); renderLibrary();
+        } catch (e) { toast("Couldn't save that. Check the connection.", true); }
+      });
+      grid.append(b);
+    }
+    c.append(grid, el("p", "set-note", "A juz a day finishes the Quran by the end of Ramadan. Tap one when u've read it."));
+    if (!ramadan.timer) ramadan.timer = setInterval(() => { if (!state.view && !$("player").open && ramadanToday()) renderLibrary(); }, 60000);
+    return c;
+  }
+
+  // ---------- Ur year in MoCloud: a card on Home from December 1st to January 7th ----------
+  let recapData = null, recapAsked = 0;
+  function recapYear() {
+    const d = new Date();
+    if (d.getMonth() === 11) return d.getFullYear();
+    if (d.getMonth() === 0 && d.getDate() <= 7) return d.getFullYear() - 1;
+    return null;
+  }
+  function recapCard() {
+    const y = recapYear();
+    if (!y) return null;
+    if (!recapData && Date.now() - recapAsked > 10 * 60000) {
+      recapAsked = Date.now();
+      api("/api/recap?year=" + y).then((r) => { recapData = r; if (!state.view) renderLibrary(); }).catch(() => {});
+    }
+    const r = recapData;
+    if (!r || (!r.hours && !r.uploads)) return null;
+    const hrs = r.hours >= 10 ? Math.round(r.hours) + " hours" : r.hours.toFixed(1) + " hours";
+    const c = el("button", "set-card recap-card"); c.type = "button";
+    c.style.cssText = "display:block;width:100%;text-align:left;cursor:pointer";
+    const small = el("small", "", `Ur ${r.year} in MoCloud`); small.style.color = "var(--accent)";
+    c.append(small, el("h3", "", r.topShows && r.topShows.length ? `${hrs} watched, mostly ${r.topShows[0].name}` : `${hrs} watched, ${r.uploads} uploads`),
+      el("p", "sub", "Tap to see it all"));
+    c.addEventListener("click", () => {
+      const lines = [`Hours watched: ${r.hours >= 10 ? Math.round(r.hours) : r.hours.toFixed(1)}`, `Episodes finished: ${r.episodes}`];
+      if (r.movies) lines.push(`Movies finished: ${r.movies}`);
+      if ((r.topShows || []).length) lines.push("", "Ur top shows:", ...r.topShows.map((s, i) => `${i + 1}. ${s.name} (${s.hours.toFixed(1)} h)`));
+      lines.push("", `Files uploaded: ${r.uploads} (${fmtSize(r.uploadBytes)})`);
+      if (r.songs) lines.push(`Karaoke songs added: ${r.songs}`, ...(r.topSongs || []).map((x) => "  " + x));
+      if (r.jobsFound || r.applied) lines.push("", `Job radar: ${r.jobsFound} jobs found, ${r.resumes} resumes made, ${r.applied} applied, ${r.interviews} interviews`
+        + (r.jobsSince ? ` (counted since ${r.jobsSince})` : ""));
+      showRecap(`Ur ${r.year}`, lines);
+    });
+    return c;
+  }
+  function showRecap(title, lines) {
+    const d = document.createElement("dialog"); d.className = "sheet";
+    const box = el("div", "set-card"); box.style.cssText = "max-width:460px;margin:auto";
+    box.append(el("h3", "", title));
+    for (const l of lines) { const p = el("p", l ? "" : "sub", l || "\u00a0"); p.style.margin = "2px 0"; box.append(p); }
+    const done = el("button", "btn", "Done"); done.type = "button"; done.style.marginTop = "12px";
+    done.addEventListener("click", () => { d.close(); d.remove(); });
+    box.append(done); d.append(box); document.body.append(d); d.showModal();
+  }
+
   function dailyCards() {
     const keys = state.daily || {}, now = piNow();
     // Said once, the first time each video's on MoCloud.
@@ -5731,6 +6095,20 @@ self.onmessage = async (e) => {
       const sh = document.createElement("h3"); sh.className = "season"; sh.textContent = show.seasons.find((s) => s.number === season).label; wrap.append(sh);
     }
     const eps = show.seasons.find((s) => s.number === season).episodes;
+    {   // Select mode: pick (or unpick) the whole season or arc that's showing, then Delete at the bottom
+      const lab = show.seasons.length > 1 ? show.seasons.find((s) => s.number === season).label : "this season";
+      const pick = el("button", "btn ghost small sel-only", `Pick all of ${lab} (${eps.length} episodes)`); pick.type = "button";
+      pick.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const keys = eps.map((ep) => selKey({ kind: "file", f: ep.file }));
+        const all = keys.every((k) => selState.items.has(k));
+        eps.forEach((ep, i) => { if (all) selState.items.delete(keys[i]); else selState.items.set(keys[i], { kind: "file", f: ep.file }); });
+        pick.textContent = all ? `Pick all of ${lab} (${eps.length} episodes)` : `Unpick all of ${lab}`;
+        selPaint();
+      });
+      const note = el("p", "sub sel-only", `Then hit Delete at the bottom to delete all of ${lab}. Pick another season or arc up top to add it too.`);
+      wrap.append(pick, note);
+    }
     wrap.append(gridOf(eps.map((ep) => {
       const name = ep.name || (tvEpisode(ep.file) || {}).name || "";
       return tile(ep.file, `Episode ${ep.episode}${name ? ": " + name : ""}`);
@@ -5765,6 +6143,8 @@ self.onmessage = async (e) => {
     else if (!found) {
       if (!view && backend.id === "flash" && dbxBannerWanted()) parts.push(dropboxCard(state.dropbox, true));
       if (!view && backend.id === "pi") parts.push(...dailyCards());   // the morning athkaar (Al-Kahf on Fridays)
+      if (!view && backend.id === "pi") { const rc = recapCard(); if (rc) parts.push(rc); }
+      if (!view && backend.id === "pi") { const rm = ramadanCard(); if (rm) parts.push(rm); }   // only during Ramadan   // ur year in MoCloud (December, first week of January)
       if (!view && isUrl(BACKENDS.pi.url)) parts.push(modesRow());
       if (!view) { const row = continueRow(); if (row) parts.push(row); }
       let folderGrid = null;
@@ -6197,6 +6577,10 @@ self.onmessage = async (e) => {
     // Ur own subtitle file for this video (.srt and such): it's lined up with the sound and used from then on.
     $("infoSrt").hidden = !(video && backend.id === "pi" && state.files.some((x) => x.key === full.key));
     $("infoSrt").onclick = () => { $("infoSrtFile").value = ""; $("infoSrtFile")._for = full; $("infoSrtFile").click(); };
+    $("infoOldSubs").hidden = !(video && backend.id === "pi" && state.files.some((x) => x.key === full.key));
+    $("infoOldSubs").onclick = () => { $("info").close(); pickOldSubs(full); };
+    $("infoLearn").hidden = !(video && backend.id === "pi" && state.files.some((x) => x.key === full.key) && !isYT(full));
+    $("infoLearn").onclick = () => { $("info").close(); openLearn(full); };
     $("infoDna").hidden = !state.files.some((x) => x.key === full.key);
     $("infoDna").onclick = () => { $("info").close(); openDna(full.key); };
     if (!$("info").open) $("info").showModal();
@@ -7028,6 +7412,27 @@ self.onmessage = async (e) => {
     if (j.ghost) tag("Maybe a ghost job", "var(--dim)");
     return box;
   }
+  const JOB_OUTCOMES = [["", "Waiting to hear back"], ["noreply", "No reply"], ["rejected", "Rejected"], ["interview", "Got an interview"], ["offer", "Got an offer"]];
+
+  // Wat's working: which job sites and kinds of titles got u interviews
+  function jobStatsCard() {
+    const c = el("div", "set-card"); c.append(el("h3", "", "Wat's working"));
+    const fill = (st) => {
+      c.replaceChildren(el("h3", "", "Wat's working"));
+      if (!st || !st.applied) { c.append(el("p", "sub", "Mark how each job went (no reply, rejected, interview, offer) and this shows wat's working.")); return; }
+      c.append(jrKv("Applied", String(st.applied)),
+        jrKv("Heard back", `${st.told} (${st.interview} interview${st.interview === 1 ? "" : "s"}, ${st.offer} offer${st.offer === 1 ? "" : "s"}, ${st.rejected} rejected, ${st.noreply} no reply)`),
+        jrKv("Interview rate", st.rate + "%"));
+      for (const r of st.bySite || []) c.append(jrKv(r.name, `${r.interviews} of ${r.applied} got interviews`));
+      if ((st.byTitle || []).length) c.append(el("p", "sub", "By kind of title: " + st.byTitle.slice(0, 5).map((r) => `${r.name} ${r.interviews}/${r.applied}`).join(", ")));
+      c.append(el("p", "set-note", st.leaning ? "The morning search leans toward the sites and kinds of jobs that got u interviews."
+        : "Once u've applied to 5 and gotten an interview, the morning search starts leaning toward wat works."));
+    };
+    if (jobsUI.stats) fill(jobsUI.stats); else c.append(el("p", "sub", "ii calm one sec"));
+    jobsApi("/api/jobs/stats").then((st) => { jobsUI.stats = st; fill(st); }).catch(() => {});
+    return c;
+  }
+
   function jobRow(j) {
     const b = el("button", "jr-row"); b.type = "button";
     const t = el("div", "t"); t.append(el("b", "", j.title || ""), el("small", "", j.company || ""), jobTags(j));
@@ -7088,9 +7493,28 @@ self.onmessage = async (e) => {
         });
         item.append(jobRow(j), x);
         c.append(item);
+        // How it went: it learns from these which sites and kinds of jobs get u interviews
+        const how = el("select", "jr-outcome");
+        for (const [v, t] of JOB_OUTCOMES) { const o = el("option", "", t); o.value = v; if ((j.outcome || "") === v) o.selected = true; how.append(o); }
+        how.setAttribute("aria-label", "How it went");
+        how.style.cssText = "margin:2px 0 4px;max-width:100%";
+        how.addEventListener("change", async () => {
+          try { await jobsApi("/api/jobs/outcome", jsonPost({ id: j.id, outcome: how.value })); await loadJobs(); } catch (e) { toast(e.message, true); }
+        });
+        c.append(how);
+        if (!j.reached) {   // the reminder: till u've sent the note and found someone on the team
+          const r = el("button", "btn ghost small", "Send the connection note and find the hiring manager or someone on the team");
+          r.type = "button"; r.style.cssText = "width:100%;text-align:left;margin:2px 0 8px";
+          r.addEventListener("click", () => {
+            jobsUI.view = "job"; jobsUI.job = j; jobsUI.reachFirst = true; renderJobs();
+            setTimeout(() => { const card = document.getElementById("jrReach"); if (card) card.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50);
+          });
+          c.append(r);
+        }
       }
     }
     if (!(a.todo || []).length && !lists.applied.length && !lists.skipped.length && !lists.later.length && !a.running) c.append(el("p", "sub", "Nothing to apply to rn."));
+    if (jobsUI.tab === "applied") c.append(jobStatsCard());
     body.replaceChildren(c);
   }
 
@@ -7116,7 +7540,7 @@ self.onmessage = async (e) => {
     const save = el("button", "btn ghost", "Download it"); save.type = "button";
     apply.addEventListener("click", async () => {
       const w = window.open("", "_blank"); // opened right away so the browser doesn't block it
-      await downloadResume(j);
+      if (!resumeGot(j)) await downloadResume(j);   // only once: Apply again (or Download it after) doesn't make a second copy
       if (j.status !== "applied") {   // asked when u come back, not marked now
         try { localStorage.setItem(JOB_ASK_KEY, JSON.stringify({ id: j.id, title: j.title || "", company: j.company || "" })); } catch {}
         jobsUI.left = true;
@@ -7133,7 +7557,15 @@ self.onmessage = async (e) => {
     });
     save.addEventListener("click", () => downloadResume(j));
     const acts = el("div", "jr-acts"); acts.append(apply, see, save);
-    act.append(acts, el("p", "sub", "Apply downloads the resume (so it's ready when the site asks for it) and opens the application. When u come back, MoCloud asks if u applied."));
+    const cov = el("button", "btn ghost", j.cover ? "Cover letter" : "Make a cover letter"); cov.type = "button";
+    cov.addEventListener("click", () => openCover(j));
+    acts.append(cov);
+    if (j.linkedin) {
+      const li = el("button", "btn ghost", "Copy ur LinkedIn"); li.type = "button"; li.title = j.linkedin;
+      li.addEventListener("click", async () => { try { await navigator.clipboard.writeText(j.linkedin); toast("Copied ur LinkedIn."); } catch { toast("Couldn't copy it: " + j.linkedin, true); } });
+      acts.append(li);
+    }
+    act.append(acts, el("p", "sub", "Apply downloads the resume the first time (so it's ready when the site asks for it) and opens the application. When u come back, MoCloud asks if u applied."));
     out.push(act);
 
     out.push(reachCard(j));
@@ -7213,17 +7645,26 @@ self.onmessage = async (e) => {
 
   // Reach out: who to message about the job (LinkedIn searches for the right roles) and wat to say
   function reachCard(j) {
-    const c = el("div", "set-card"); c.append(el("h3", "", "Reach out"));
+    const c = el("div", "set-card"); c.id = "jrReach"; c.append(el("h3", "", "Reach out"));
     const r = j.reach;
-    if (!r) {
-      const b = el("button", "btn ghost", "Find who to message"); b.type = "button";
-      b.addEventListener("click", async () => {
+    const find = (label) => {
+      const b = el("button", "btn ghost", label); b.type = "button";
+      const go = async () => {
         b.disabled = true; b.textContent = "Working on it...";
         try { jobsUI.job = await jobsApi("/api/jobs/reach", jsonPost({ id: j.id })); renderJobs(); }
-        catch (e) { toast(e.message, true); b.disabled = false; b.textContent = "Find who to message"; }
-      });
-      c.append(b);
+        catch (e) { toast(e.message, true); b.disabled = false; b.textContent = label; }
+      };
+      b.addEventListener("click", go);
+      return [b, go];
+    };
+    if (jobsUI.reachFirst) {   // opened from the reminder on Applied: finds the people right away
+      jobsUI.reachFirst = false;
+      if (!r || !r.team) { const [b, go] = find("Find who to message"); c.append(b); setTimeout(go, 0); return c; }
+    }
+    if (!r) {
+      c.append(find("Find who to message")[0]);
     } else {
+      if (r.team) c.append(jrKv("Team", r.team));
       if (r.contact) c.append(jrKv("Named in the posting", r.contact));
       for (const p of r.people || []) {
         const a = el("a", "jr-link", `Find the ${p.who} on LinkedIn`); a.href = p.link; a.target = "_blank"; a.rel = "noopener";
@@ -7239,18 +7680,59 @@ self.onmessage = async (e) => {
       };
       copyBlock("Connection note", r.note);
       copyBlock("Message after they connect", r.message);
+      if (!r.team) c.append(find("Look again for people on this job's team")[0]);   // made before it looked for the team and the area
+      if (j.status === "applied") {
+        const d = el("button", "btn ghost", j.reached ? "Not done yet (bring the reminder back)" : "Done: sent the note and found someone"); d.type = "button";
+        d.addEventListener("click", async () => {
+          try { jobsUI.job = await jobsApi("/api/jobs/reached", jsonPost({ id: j.id, done: !j.reached })); if (jobsUI.job.reached) toast("Nice. The reminder's off for this one."); await loadJobs(); renderJobs(); }
+          catch (e) { toast(e.message, true); }
+        });
+        c.append(d);
+      }
     }
-    c.append(el("p", "set-note", "Messaging the recruiter or hiring manager after u apply beats just applying thru the site. It can't see who works there, so it opens LinkedIn's search for the right role at the company and u pick the person."));
+    c.append(el("p", "set-note", "Messaging the hiring manager or someone on the team after u apply beats just applying thru the site. It can't see who works there, so it opens LinkedIn's search for the closest roles on that team, only people in the NJ / NYC area, and u pick the person."));
     return c;
   }
 
+  // Cover letter: made only when u ask. Gemini writes it (free) from ur real resume and the posting, in ur voice.
+  async function openCover(j, redo) {
+    const body = $("coverBody"), d = $("coverDlg");
+    $("coverTitle").textContent = "Cover letter · " + (j.company || "");
+    body.replaceChildren(lel("p", { className: "learn-muted" }, redo ? "Writing a new one..." : "Writing it..."));
+    ["coverCopy", "coverSave", "coverRedo"].forEach((id) => ($(id).disabled = true));
+    $("coverClose").onclick = () => d.close();
+    if (!d.open) d.showModal();
+    let l;
+    try { l = await jobsApi("/api/jobs/cover", jsonPost({ id: j.id, redo: !!redo })); }
+    catch (e) { body.replaceChildren(lel("p", {}, e.message || "Couldn't write it rn.")); $("coverRedo").disabled = false; $("coverRedo").onclick = () => openCover(j, false); return; }
+    j.cover = true;
+    body.replaceChildren(lel("p", {}, `Dear ${j.company || ""} Hiring Team,`), ...l.paragraphs.map((x) => lel("p", {}, x)),
+      lel("p", { className: "learn-muted" }, `Written by ${l.by} from ur real resume and this job's posting.`));
+    ["coverCopy", "coverSave", "coverRedo"].forEach((id) => ($(id).disabled = false));
+    $("coverCopy").onclick = async () => { try { await navigator.clipboard.writeText(l.text); toast("Copied the cover letter."); } catch { toast("Couldn't copy. Select it and copy instead.", true); } };
+    $("coverSave").onclick = async () => {
+      let blob;
+      try { blob = await jobsApi(`/api/jobs/${j.id}/cover.pdf`); } catch (e) { return toast(e.message, true); }
+      const u = URL.createObjectURL(blob), a = document.createElement("a");
+      a.href = u; a.download = l.file || "Cover Letter.pdf"; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 60000);
+    };
+    $("coverRedo").onclick = () => openCover(j, true);
+  }
   async function resumeBlob(j) {
     try { return await jobsApi(`/api/jobs/${j.id}/resume.pdf`); }
     catch (e) { toast(e.message, true); return null; }
   }
+  // Which resumes this browser alr downloaded, so Apply doesn't save a second copy every time
+  const RESUME_GOT = "mocloud-resumes-downloaded";
+  function resumeGot(j) {
+    try { return (JSON.parse(localStorage.getItem(RESUME_GOT) || "[]")).includes(j.id); } catch { return false; }
+  }
   async function downloadResume(j) {
+    if (resumeGot(j) && !(await askChoice(`${j.file || "This resume"} is alr in ur Downloads. Download another copy?`, [["yes", "Download it again"]]))) return;
     const blob = await resumeBlob(j);
     if (!blob) return;
+    try { const got = JSON.parse(localStorage.getItem(RESUME_GOT) || "[]").filter((x) => x !== j.id).slice(-60); got.push(j.id); localStorage.setItem(RESUME_GOT, JSON.stringify(got)); } catch {}
     const u = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = u; a.download = j.file || "Resume.pdf"; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(u), 60000);
@@ -8540,7 +9022,7 @@ self.onmessage = async (e) => {
   }
 
   function renderDev() {
-    const parts = [locCard(), speedCard(), diagCard(), termCard(), fanCard(), endGamesCard(), restartCard(), offCard(), claudeCard(), ttCostCard()];
+    const parts = [locCard(), speedCard(), backupCard(), diagCard(), termCard(), fanCard(), endGamesCard(), restartCard(), offCard(), claudeCard(), ttCostCard()];
     const C = devUI.clean;
     if (!C) parts.push(card(devUI.err ? "Couldn't load it" : "Loading", devUI.err || "ii calm one sec"));
     else {
@@ -8552,6 +9034,50 @@ self.onmessage = async (e) => {
     }
     parts.push(karFileCard());
     $("devBody").replaceChildren(...parts);
+  }
+
+  // ---------- Backup (Developer settings): the nightly backup onto the flash drive ----------
+  function backupCard() {
+    if (!devUI.backupEl) {
+      devUI.backupEl = card("Backup", "");
+      devUI.backupBox = el("div");
+      devUI.backupEl.append(devUI.backupBox);
+      backupLoad();
+    }
+    return devUI.backupEl;
+  }
+  async function backupLoad() {
+    try { devUI.backup = await devApi("/api/backup"); } catch (e) { return; }
+    backupPaint();
+  }
+  function backupPaint() {
+    const b = devUI.backup || {}, box = devUI.backupBox;
+    box.replaceChildren();
+    if (b.at) {
+      box.append(jrKv("Last backup", new Date(b.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })));
+      if (b.ok && b.size) box.append(jrKv("Size", fmtSize(b.size) + (b.files ? ` (${b.files} files)` : "")));
+      else if (b.error) { const e = el("p", "sub", b.error); e.style.color = "var(--red)"; box.append(e); }
+    } else box.append(el("p", "sub", `No backup yet. The first one runs tonight at ${b.every || "3:30 am"}.`));
+    const run = el("button", "btn ghost small", b.running ? "Backing up..." : "Back up now"); run.type = "button"; run.disabled = !!b.running || !b.codeSet;
+    run.addEventListener("click", async () => {
+      try { devUI.backup = await devApi("/api/dev/backup/run", { method: "POST" }); backupPaint(); } catch (e) { return toast(e.message, true); }
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        await backupLoad();
+        if (!(devUI.backup || {}).running) break;
+      }
+      const d = devUI.backup || {};
+      toast(d.ok ? "Backed up." : "The backup didn't go thru: " + (d.error || ""), !d.ok);
+    });
+    box.append(run);
+    if (devUI.backupCode) {
+      const r = el("div", "dna-row"); r.append(el("span", "dna-id", devUI.backupCode), dnaCopy(devUI.backupCode, "Copy the recovery code")); box.append(r);
+    } else if (b.codeSet) {
+      const show = el("button", "btn ghost small", "Show the recovery code"); show.type = "button";
+      show.addEventListener("click", async () => { try { devUI.backupCode = (await devApi("/api/dev/backup/code")).code; backupPaint(); } catch (e) { toast(e.message, true); } });
+      box.append(show);
+    }
+    box.append(el("p", "set-note", `Every night at ${b.every || "3:30 am"} the Pi backs up wat can't be uploaded again (the vault, keys and settings, where u left off, folders and playlists, subtitles, File DNA, karaoke lyrics, job radar) onto the flash drive, locked with the recovery code. The flash drive gets a health check first, and u get an email if something's wrong with it. Each night's backup replaces the one before. Save the recovery code somewhere off the Pi: it's the only way to open the backup if the Pi dies.`));
   }
 
   // ---------- Diagnostics (Developer settings): a test on every part of MoCloud, with a log ----------
@@ -9666,9 +10192,21 @@ self.onmessage = async (e) => {
     if (!isSettingsOpen()) document.body.classList.remove("no-scroll");
     if (!fromHistory && location.hash === "#about") history.back();
   }
+  const SITE_VERSION = "16.8";   // this website (goes up with each MoCloud update that changes it)
+  let aboutPiVersion = "";
   function aboutRender() {
     const q = $("aboutFind").value.trim().toLowerCase();
     const out = [];
+    if (!q) {   // the version numbers, up top
+      const v = el("div", "about-list");
+      const row = (k, val) => { const r = el("div", "jr-kv"); r.append(el("span", "", k), el("span", "", val)); return r; };
+      v.append(row("MoCloud on the Pi", !aboutPiVersion ? "Checking..." : /^\d/.test(aboutPiVersion) ? "v" + aboutPiVersion : aboutPiVersion), row("This website", "v" + SITE_VERSION));
+      out.push(el("h3", "about-sec", "Versions"), v);
+      if (!aboutPiVersion && isUrl(BACKENDS.pi.url)) {
+        api("/api/health").then((h) => { aboutPiVersion = (h && h.version) || "?"; if (!$("aboutPage").hidden) aboutRender(); })
+          .catch(() => { aboutPiVersion = "couldn't reach it"; });
+      }
+    }
     for (const [sec, items] of ABOUT) {
       const hits = items.filter(([t, , steps]) => !q || t.toLowerCase().includes(q) || steps.some((x) => x.toLowerCase().includes(q)));
       if (!hits.length) continue;
@@ -9760,6 +10298,12 @@ self.onmessage = async (e) => {
     const idRow = el("div", "dna-row");
     idRow.append(el("span", "dna-id", f.dna), dnaCopy(f.dna, "Copy DNA id"), dnaBadge(f));
     hero.append(idRow);
+    const replacedEv = String(f.key || "").startsWith("subs-old:") && (d.history || []).find((e) => e.event === "subs_replaced");
+    if (replacedEv && replacedEv.detail && replacedEv.detail.video) {   // old subtitles: put them back on the episode
+      const use = el("button", "btn ghost small", "Use these subtitles again"); use.type = "button";
+      use.addEventListener("click", () => useOldSubs(replacedEv.detail.video, f.key.slice(9)));
+      hero.append(use);
+    }
     if (f.present && f.integrity === "changed") {
       const r = el("div", "dna-row");
       r.append(el("p", "set-note", "Its content isn't wat MoCloud saved. If u didn't change it, the drive might be acting up."));
