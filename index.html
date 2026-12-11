@@ -7814,25 +7814,31 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     const prac = el("button", "btn ghost", "Practice"); prac.type = "button"; prac.disabled = go.disabled;
     prac.title = "Goes thru the next 3 applications and fills every page, but never hits Submit";
     prac.addEventListener("click", () => mjPost("/api/mojobs/go", { practice: true }, "Told ur Mac to practice."));
+    const stopB = el("button", "btn", a.run && a.run.practice ? "End practice" : "Stop"); stopB.type = "button";
+    stopB.addEventListener("click", () => mjPost("/api/mojobs/stop", {}, "Told ur Mac to stop. It stops on its next step."));
     const prof = el("button", "btn ghost", "Ur profile"); prof.type = "button";
     prof.addEventListener("click", () => openMjProfile());
-    row.append(go, prac, prof);
+    if (a.running || a.go) row.append(stopB, prof); else row.append(go, prac, prof);
     out.push(row);
     const auto = el("label", "jr-check"); const box = el("input"); box.type = "checkbox"; box.checked = !!a.auto;
     box.addEventListener("change", () => mjPost("/api/mojobs/auto", { on: box.checked }));
     auto.append(box, document.createTextNode(" Apply every morning"));
     out.push(auto);
-    const ind = a.indeed || {};
-    const il = el("label", "jr-check"); const ib = el("input"); ib.type = "checkbox"; ib.checked = !!ind.on;
-    ib.addEventListener("change", () => mjPost("/api/mojobs/indeed", { on: ib.checked }));
-    il.append(ib, document.createTextNode(" Indeed Apply"));
-    out.push(il);
-    if (ind.on) {
-      const capRow = el("label", "jr-check"); const cap = el("input"); cap.type = "number"; cap.min = "1"; cap.max = "15"; cap.value = String(ind.cap || 6); cap.style.width = "4.5em";
-      cap.addEventListener("change", () => mjPost("/api/mojobs/indeed", { cap: Math.max(1, Math.min(15, parseInt(cap.value, 10) || 6)) }));
-      capRow.append(document.createTextNode("Up to "), cap, document.createTextNode(` a day (${ind.today || 0} today)`));
-      out.push(capRow, el("p", "sub", "MoJobs moves ur mouse and types at a person's pace for these. To stop it, hit Esc, shove the pointer into the top-left corner, move the mouse while it's moving it, or hit ⌃⌥S."));
+    for (const [board, name, def] of [["indeed", "Indeed Apply", 6], ["linkedin", "LinkedIn Easy Apply", 5]]) {
+      const ind = a[board] || {};
+      const il = el("label", "jr-check"); const ib = el("input"); ib.type = "checkbox"; ib.checked = !!ind.on;
+      ib.addEventListener("change", () => mjPost("/api/mojobs/" + board, { on: ib.checked }));
+      il.append(ib, document.createTextNode(" " + name));
+      out.push(il);
+      if (ind.on) {
+        const capRow = el("label", "jr-check"); const cap = el("input"); cap.type = "number"; cap.min = "1"; cap.max = "15"; cap.value = String(ind.cap || def); cap.style.width = "4.5em";
+        cap.addEventListener("change", () => mjPost("/api/mojobs/" + board, { cap: Math.max(1, Math.min(15, parseInt(cap.value, 10) || def)) }));
+        capRow.append(document.createTextNode("Up to "), cap, document.createTextNode(` a day (${ind.today || 0} today)`));
+        out.push(capRow);
+      }
     }
+    if ((a.indeed || {}).on || (a.linkedin || {}).on)
+      out.push(el("p", "sub", "MoJobs moves ur mouse and types at a person's pace for these. To stop it, hit Esc, shove the pointer into the top-left corner, move the mouse while it's moving it, or hit ⌃⌥S."));
     const m = a.mac || {};
     out.push(el("p", "sub", m.seen ? `After the morning's jobs and resumes are ready, the Pi wakes ${m.name || "ur Mac"} and it applies. It has to be logged in, and it uses the keyboard while it runs.`
       : "Open MoCloud on ur Mac once so the Pi knows it (it wakes it up in the morning)."),
@@ -10754,7 +10760,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     if (!isSettingsOpen()) document.body.classList.remove("no-scroll");
     if (!fromHistory && location.hash === "#about") history.back();
   }
-  const SITE_VERSION = "17.7";   // this website (goes up with each MoCloud update that changes it)
+  const SITE_VERSION = "18.0";   // this website (goes up with each MoCloud update that changes it)
   let aboutPiVersion = "";
   function aboutRender() {
     const q = $("aboutFind").value.trim().toLowerCase();
