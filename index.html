@@ -708,6 +708,12 @@
   #jobAskDlg h3 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
   #jobAskDlg p { margin: 0 0 16px; color: var(--dim); font-size: 14px; }
   #jobAskDlg .jr-ask { display: flex; flex-direction: column; gap: 8px; }
+  .mj-need { display: block; width: 100%; text-align: left; margin: 8px 0; padding: 12px; border: 0; border-radius: 12px; background: var(--panel-2); color: var(--paper); font: inherit; cursor: pointer; }
+  .mj-need b { display: block; font-size: 15px; }
+  .mj-need small { display: block; color: var(--dim); font-size: 13px; }
+  .mj-need span { display: block; color: var(--accent-2, var(--accent)); font-size: 13px; margin-top: 3px; }
+  .mj-bar { padding: 12px; border-radius: 12px; background: var(--panel-2); margin: 8px 0 12px; }
+  .jr-outcome.small { flex: none; max-width: 130px; font-size: 12px; padding: 4px 6px; }
   .jr-tabs { display: flex; gap: 4px; margin: 16px 0 6px; padding: 4px; border-radius: 10px; background: var(--panel-2); }
   .jr-tabs button { flex: 1; padding: 7px 4px; border: 0; border-radius: 7px; background: none; color: var(--dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
   .jr-tabs button[aria-selected="true"] { background: var(--panel); color: var(--paper); }
@@ -7353,7 +7359,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
 
   // ---------- Job radar: the same jobs, resumes and questions as the Home screen card on the phone. Needs the pass ----------
   // The pass is checked on the Pi (same one as Developer settings), never here.
-  const jobsUI = { tab: "applied", left: false, token: "", view: "home", job: null, a: null, skills: null, nums: null, typed: {}, err: "", timer: null, busy: false };
+  const jobsUI = { tab: "todo", left: false, token: "", view: "home", job: null, a: null, skills: null, nums: null, typed: {}, err: "", timer: null, busy: false };
   function jobsCard() {
     return navCard("Job radar", "The jobs it found, their resumes and wat u've applied to. Needs the pass.", unlockJobs, !isUrl(BACKENDS.pi.url));
   }
@@ -7474,9 +7480,10 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
 
   function renderJobs() {
     const body = $("jobsBody");
-    $("jobsTitle").textContent = jobsUI.view === "job" && jobsUI.job ? jobsUI.job.company || "Job" : jobsUI.view === "skills" ? "Ur skills" : jobsUI.view === "nums" ? "Ur numbers" : jobsUI.view === "mjprofile" ? "Ur MoJobs profile" : jobsUI.view === "jset" ? "Job radar settings" : jobsUI.view === "mjlog" && jobsUI.mjlog ? jobsUI.mjlog.title : "Job radar";
+    $("jobsTitle").textContent = jobsUI.view === "job" && jobsUI.job ? jobsUI.job.company || "Job" : jobsUI.view === "skills" ? "Ur skills" : jobsUI.view === "nums" ? "Ur numbers" : jobsUI.view === "mjprofile" ? "Ur MoJobs profile" : jobsUI.view === "jset" ? "Job radar settings" : jobsUI.view === "mjset" ? "MoJobs settings" : jobsUI.view === "mjlog" && jobsUI.mjlog ? jobsUI.mjlog.title : "Job radar";
     if (jobsUI.view === "mjprofile") return body.replaceChildren(...mjProfileView());
     if (jobsUI.view === "jset") return body.replaceChildren(...jobsSettingsView());
+    if (jobsUI.view === "mjset") return body.replaceChildren(...mjSettingsView());
     if (jobsUI.view === "mjlog") return body.replaceChildren(...mjLogView());
     if (jobsUI.view === "job" && jobsUI.job) return body.replaceChildren(...jobView(jobsUI.job));
     if (jobsUI.view === "skills") return body.replaceChildren(...skillsView());
@@ -7499,65 +7506,71 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     }
     if (a.skillsToCheck > 0) c.append(jrLink(`${a.skillsToCheck} skill${a.skillsToCheck === 1 ? "" : "s"} to check`, () => openJobsSub("skills")));
     if (a.numbersToAdd > 0) c.append(jrLink(`${a.numbersToAdd} number${a.numbersToAdd === 1 ? "" : "s"} to add to ur resume`, () => openJobsSub("nums")));
-    if ((a.todo || []).length) {
-      c.append(el("p", "jr-label", "To apply"));
-      for (const j of a.todo) {
-        const item = el("div", "jr-item");
-        const x = el("button", "jr-x", "✕"); x.type = "button"; x.title = "Not this one"; x.setAttribute("aria-label", "Not this one");
-        x.addEventListener("click", async () => {
-          try { await jobsApi("/api/jobs/mark", jsonPost({ id: j.id, status: "skipped" })); await loadJobs(); } catch (e) { toast(e.message, true); }
-        });
-        item.append(jobRow(j), x);
-        c.append(item);
-      }
-    }
-    const lists = { applied: a.applied || [], skipped: a.skipped || [], later: a.later || [] };
-    {
+    const lists = { todo: a.todo || [], applied: a.applied || [], skipped: a.skipped || [], later: a.later || [] };
+    const needsN = lists.todo.filter((j) => j.mj === "needs").length;
+    if (needsN && jobsUI.tab !== "mojobs") c.append(jrLink(`✋ ${needsN} need${needsN === 1 ? "s" : ""} u in MoJobs`, () => { jobsUI.tab = "mojobs"; mjUI.sub = "needs"; renderJobs(); loadMoJobs(); }));
+    {   // one tab bar: To apply, Applied, MoJobs, More (Later and Didn't apply)
       const tabs = el("div", "jr-tabs"); tabs.setAttribute("role", "tablist");
-      for (const [k, t] of [["applied", "Applied"], ["skipped", "Didn't apply"], ["later", "Later"], ["mojobs", "MoJobs"]]) {
-        const b = el("button", "", k === "mojobs" ? t : `${t} (${lists[k].length})`); b.type = "button"; b.setAttribute("role", "tab");
+      for (const [k, t] of [["todo", `To apply ${lists.todo.length}`], ["applied", `Applied ${lists.applied.length}`], ["mojobs", "MoJobs"], ["more", "More"]]) {
+        const b = el("button", "", t); b.type = "button"; b.setAttribute("role", "tab");
         b.setAttribute("aria-selected", String(jobsUI.tab === k));
         b.addEventListener("click", () => { jobsUI.tab = k; renderJobs(); if (k === "mojobs") loadMoJobs(); });
         tabs.append(b);
       }
       c.append(tabs);
     }
+    const xRow = (j, title) => {   // a job with its x (into Didn't apply)
+      const item = el("div", "jr-item");
+      const x = el("button", "jr-x", "✕"); x.type = "button"; x.title = title; x.setAttribute("aria-label", title);
+      x.addEventListener("click", async () => {
+        try { await jobsApi("/api/jobs/mark", jsonPost({ id: j.id, status: "skipped" })); await loadJobs(); } catch (e) { toast(e.message, true); }
+      });
+      item.append(jobRow(j), x);
+      return item;
+    };
     if (jobsUI.tab === "mojobs") {
       c.append(...moJobsPart());
-    } else if (lists.applied.length || lists.skipped.length || lists.later.length) {
-      const list = lists[jobsUI.tab];
-      if (!list.length) c.append(el("p", "sub", jobsUI.tab === "applied" ? "Nothing applied to yet." : jobsUI.tab === "skipped" ? "Nothing here." : "Nothing saved for later."));
-      for (const j of list) {
-        if (jobsUI.tab !== "applied") { c.append(jobRow(j)); continue; }
-        const item = el("div", "jr-item");   // the x on Applied: a misclick, into Didn't apply
-        const x = el("button", "jr-x", "✕"); x.type = "button"; x.title = "I didn't apply to this"; x.setAttribute("aria-label", "I didn't apply to this");
-        x.addEventListener("click", async () => {
-          try { await jobsApi("/api/jobs/mark", jsonPost({ id: j.id, status: "skipped" })); await loadJobs(); } catch (e) { toast(e.message, true); }
-        });
-        item.append(jobRow(j), x);
-        c.append(item);
-        // How it went: it learns from these which sites and kinds of jobs get u interviews
-        const how = el("select", "jr-outcome");
-        for (const [v, t] of JOB_OUTCOMES) { const o = el("option", "", t); o.value = v; if ((j.outcome || "") === v) o.selected = true; how.append(o); }
+    } else if (jobsUI.tab === "applied") {
+      const toReach = lists.applied.filter((j) => !j.reached);
+      if (toReach.length) {   // one Reach out row, not a reminder on every job
+        const det = el("details", ""); det.append(el("summary", "", `Reach out on ${toReach.length} job${toReach.length === 1 ? "" : "s"}`));
+        for (const j of toReach) {
+          det.append(jrLink(`${j.title} · ${j.company} ›`, () => {
+            jobsUI.view = "job"; jobsUI.job = j; jobsUI.reachFirst = true; renderJobs();
+            setTimeout(() => { const card = document.getElementById("jrReach"); if (card) card.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50);
+          }));
+        }
+        c.append(det);
+      }
+      if (!lists.applied.length) c.append(el("p", "sub", "Nothing applied to yet."));
+      for (const j of lists.applied) {
+        const item = el("div", "jr-item");
+        const b = el("button", "jr-row"); b.type = "button";
+        const t = el("div", "t"); t.append(el("b", "", j.title || ""), el("small", "", (j.company || "") + (j.mj === "applied" ? " · by MoJobs" : "")));
+        b.append(t);
+        b.addEventListener("click", () => { jobsUI.view = "job"; jobsUI.job = j; renderJobs(); $("jobsPage").scrollTop = 0; });
+        // how it went: it learns from these which sites and kinds of jobs get u interviews
+        const how = el("select", "jr-outcome small");
+        for (const [v, tx] of JOB_OUTCOMES) { const o = el("option", "", v ? tx : "Waiting"); o.value = v; if ((j.outcome || "") === v) o.selected = true; how.append(o); }
         how.setAttribute("aria-label", "How it went");
-        how.style.cssText = "margin:2px 0 4px;max-width:100%";
         how.addEventListener("change", async () => {
           try { await jobsApi("/api/jobs/outcome", jsonPost({ id: j.id, outcome: how.value })); await loadJobs(); } catch (e) { toast(e.message, true); }
         });
-        c.append(how);
-        if (!j.reached) {   // the reminder: till u've sent the note and found someone on the team
-          const r = el("button", "btn ghost small", "Send the connection note and find the hiring manager or someone on the team");
-          r.type = "button"; r.style.cssText = "width:100%;text-align:left;margin:2px 0 8px";
-          r.addEventListener("click", () => {
-            jobsUI.view = "job"; jobsUI.job = j; jobsUI.reachFirst = true; renderJobs();
-            setTimeout(() => { const card = document.getElementById("jrReach"); if (card) card.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50);
-          });
-          c.append(r);
-        }
+        item.append(b, how);
+        c.append(item);
       }
+      c.append(jobStatsCard());
+    } else if (jobsUI.tab === "more") {
+      c.append(el("p", "jr-label", `Later (${lists.later.length})`));
+      if (!lists.later.length) c.append(el("p", "sub", "Nothing saved for later."));
+      for (const j of lists.later) c.append(jobRow(j));
+      c.append(el("p", "jr-label", `Didn't apply (${lists.skipped.length})`));
+      if (!lists.skipped.length) c.append(el("p", "sub", "Nothing here."));
+      for (const j of lists.skipped) c.append(jobRow(j));
+    } else {
+      if (!lists.todo.length) c.append(el("p", "sub", a.running ? "Looking..." : "Nothing to apply to rn."));
+      for (const j of lists.todo) c.append(xRow(j, "Not this one"));
     }
-    if (jobsUI.tab !== "mojobs" && !(a.todo || []).length && !lists.applied.length && !lists.skipped.length && !lists.later.length && !a.running) c.append(el("p", "sub", "Nothing to apply to rn."));
-    if (jobsUI.tab === "applied") c.append(jobStatsCard());
     body.replaceChildren(c);
   }
 
@@ -7573,6 +7586,8 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     if (j.fit != null) top.append(jrKv("Fit", j.fit + "%"));
     if (j.fitWhy) top.append(el("p", "", j.fitWhy));
     if (j.src) top.append(jrKv("Found on", j.src));
+    const needsCard = j.mj === "needs" ? mjNeedsCard(j) : null;
+    if (needsCard) out.push(needsCard);
     out.push(top);
     if (j.status === "failed") { const f = card("Didn't work", j.error || ""); f.querySelector(".sub").style.color = "var(--red)"; out.push(f); return out; }
     if (j.status === "making") { out.push(card("Making the resume...", "It shows up here in a minute or two.")); return out; }
@@ -7643,6 +7658,11 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     const sb = el("button", "btn ghost", j.status === "applied" ? "Not applied yet" : j.status === "skipped" ? "Back to To apply" : "Didn't apply"); sb.type = "button";
     sb.addEventListener("click", () => markJob(j, j.status === "applied" || j.status === "skipped" ? "ready" : "skipped"));
     st.append(sb);
+    if (j.status !== "applied" && j.status !== "making" && j.status !== "failed") {   // applied somewhere MoCloud didn't catch
+      const ap = el("button", "btn ghost", "I applied (move it to Applied)"); ap.type = "button"; ap.style.marginLeft = "8px";
+      ap.addEventListener("click", () => markJob(j, "applied"));
+      st.append(ap);
+    }
     if (j.status === "later") {
       const back = el("button", "btn ghost", "Back to To apply"); back.type = "button"; back.style.marginLeft = "8px";
       back.addEventListener("click", () => markJob(j, "ready"));
@@ -7672,7 +7692,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
           res = await fetch(BACKENDS.pi.url + "/api/jobs/mark", { method: "POST", headers: { "Content-Type": "application/json", "X-Passcode": piPasscode() }, body: JSON.stringify({ id: q.id, status }) });
         } catch { throw new Error("Can't reach the Pi rn."); }
         if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || `The Pi said no (${res.status}).`); }
-        jobsUI.tab = status;
+        jobsUI.tab = status === "applied" ? "applied" : status === "ready" ? "todo" : "more";
         if (jobsUI.job && jobsUI.job.id === q.id) jobsUI.job = await res.json().catch(() => jobsUI.job);
         if (isJobsOpen()) { renderJobs(); loadJobs(); }
       } catch (e) { toast(e.message, true); }
@@ -7802,55 +7822,45 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
   function moJobsPart() {
     const a = mjUI.a, out = [];
     if (!a) { if (!mjUI.timer) loadMoJobs(); return [el("p", "sub", mjUI.err || "ii calm one sec")]; }
-    if (a.running && a.run) {
-      out.push(el("p", "jr-line", `Ur Mac is ${a.run.practice ? "practicing" : "applying"}: ${a.run.job || ""}`), el("p", "sub", `${a.run.step || ""} · ${a.run.applied} applied, ${a.run.needs} need u so far`));
-    } else {
-      out.push(el("p", "sub", a.queue ? `${a.queue} job${a.queue === 1 ? "" : "s"} waiting for MoJobs.` : "No jobs waiting for MoJobs."));
-    }
-    const row = el("div", "jr-acts");
-    const go = el("button", "btn", a.go ? "Waiting on ur Mac..." : "Start on my Mac"); go.type = "button";
-    go.disabled = a.running || a.go || !a.queue || !(a.mac && a.mac.seen);
-    go.addEventListener("click", () => mjPost("/api/mojobs/go", {}, "Told ur Mac to start."));
-    const prac = el("button", "btn ghost", "Practice"); prac.type = "button"; prac.disabled = go.disabled;
-    prac.title = "Goes thru the next 3 applications and fills every page, but never hits Submit";
-    prac.addEventListener("click", () => mjPost("/api/mojobs/go", { practice: true }, "Told ur Mac to practice."));
-    const stopB = el("button", "btn", a.run && a.run.practice ? "End practice" : "Stop"); stopB.type = "button";
-    stopB.addEventListener("click", () => mjPost("/api/mojobs/stop", {}, "Told ur Mac to stop. It stops on its next step."));
-    const prof = el("button", "btn ghost", "Ur profile"); prof.type = "button";
-    prof.addEventListener("click", () => openMjProfile());
-    if (a.running || a.go) row.append(stopB, prof); else row.append(go, prac, prof);
-    out.push(row);
-    const auto = el("label", "jr-check"); const box = el("input"); box.type = "checkbox"; box.checked = !!a.auto;
-    box.addEventListener("change", () => mjPost("/api/mojobs/auto", { on: box.checked }));
-    auto.append(box, document.createTextNode(" Apply every morning"));
-    out.push(auto);
-    for (const [board, name, def] of [["indeed", "Indeed Apply", 6], ["linkedin", "LinkedIn Easy Apply", 5]]) {
-      const ind = a[board] || {};
-      const il = el("label", "jr-check"); const ib = el("input"); ib.type = "checkbox"; ib.checked = !!ind.on;
-      ib.addEventListener("change", () => mjPost("/api/mojobs/" + board, { on: ib.checked }));
-      il.append(ib, document.createTextNode(" " + name));
-      out.push(il);
-      if (ind.on) {
-        const capRow = el("label", "jr-check"); const cap = el("input"); cap.type = "number"; cap.min = "1"; cap.max = "15"; cap.value = String(ind.cap || def); cap.style.width = "4.5em";
-        cap.addEventListener("change", () => mjPost("/api/mojobs/" + board, { cap: Math.max(1, Math.min(15, parseInt(cap.value, 10) || def)) }));
-        capRow.append(document.createTextNode("Up to "), cap, document.createTextNode(` a day (${ind.today || 0} today)`));
-        out.push(capRow);
-      }
-    }
-    if ((a.indeed || {}).on || (a.linkedin || {}).on)
-      out.push(el("p", "sub", "MoJobs moves ur mouse and types at a person's pace for these. To stop it, hit Esc, shove the pointer into the top-left corner, move the mouse while it's moving it, or hit ⌃⌥S."));
+    // The top: one line of wat it's doing, Start / Practice, and the gear for everything else
+    const bar = el("div", "mj-bar");
     const m = a.mac || {};
-    out.push(el("p", "sub", m.seen ? `After the morning's jobs and resumes are ready, the Pi wakes ${m.name || "ur Mac"} and it applies. It has to be logged in, and it uses the keyboard while it runs.`
-      : "Open MoCloud on ur Mac once so the Pi knows it (it wakes it up in the morning)."),
-      el("p", "sub", "Practice goes thru the next 3 applications and fills every page, but never hits Submit, so u can see how each site goes first."));
+    let head, sub;
+    if (a.running && a.run) {
+      head = `Ur Mac is ${a.run.practice ? "practicing" : "applying"}: ${a.run.job || ""}`;
+      sub = `${a.run.step || ""} · ${a.run.applied} applied, ${a.run.needs} need u so far`;
+    } else {
+      head = a.go ? "Waiting on ur Mac to start..." : a.queue ? `${a.queue} job${a.queue === 1 ? "" : "s"} in line` : "Nothing in line";
+      const bits = [m.seen ? `${m.name || "Ur Mac"} · seen ${new Date(m.seen).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "Open MoCloud on ur Mac once so the Pi knows it",
+        a.auto ? "applies every morning" : "mornings off"];
+      if ((a.today || {}).applied) bits.push(`${a.today.applied} today`);
+      sub = bits.join(" · ");
+    }
+    bar.append(el("p", "jr-line", head), el("p", "sub", sub));
+    const row = el("div", "jr-acts");
+    if (a.running || a.go) {
+      const stopB = el("button", "btn", a.run && a.run.practice ? "End practice" : "Stop"); stopB.type = "button";
+      stopB.addEventListener("click", () => mjPost("/api/mojobs/stop", {}, "Told ur Mac to stop. It stops on its next step."));
+      row.append(stopB);
+    } else {
+      const go = el("button", "btn", "Start"); go.type = "button"; go.disabled = !a.queue || !m.seen;
+      go.addEventListener("click", () => mjPost("/api/mojobs/go", {}, "Told ur Mac to start."));
+      const prac = el("button", "btn ghost", "Practice"); prac.type = "button"; prac.disabled = go.disabled;
+      prac.title = "Goes thru the next 3 applications and fills every page, but never hits Submit";
+      prac.addEventListener("click", () => mjPost("/api/mojobs/go", { practice: true }, "Told ur Mac to practice."));
+      row.append(go, prac);
+    }
+    const gear = el("button", "btn ghost", "⚙ Settings"); gear.type = "button"; gear.style.marginLeft = "auto";
+    gear.addEventListener("click", () => { jobsUI.view = "mjset"; renderJobs(); $("jobsPage").scrollTop = 0; });
+    row.append(gear);
+    bar.append(row);
+    out.push(bar);
     // Questions for u: answer once, every application after that gets it
     if ((a.ask || []).length) {
-      const qb = el("div", "set-card"); qb.style.margin = "8px 0";
-      qb.append(el("h3", "", `Questions for u (${a.ask.length})`),
-        el("p", "sub", "MoJobs can't answer these yet. Answer once and every application after that gets it, even when it's worded a little different."));
+      const det = el("details", ""); det.append(el("summary", "", `${a.ask.length} question${a.ask.length === 1 ? "" : "s"} to answer (once, and it's set for every job)`));
       for (const q of a.ask) {
         const w = el("div", ""); w.style.margin = "8px 0";
-        w.append(el("p", "", q.q + (q.n > 1 ? ` (stopped it ${q.n} times)` : q.n === 1 ? " (stopped it once)" : "")));
+        w.append(el("p", "", q.q));
         const send = (v) => { if (v.trim()) mjPost("/api/mojobs/answer", { q: q.q, a: v.trim(), kind: q.kind }, "Saved. MoJobs answers that itself from now on."); };
         if ((q.options || []).length && q.options.length <= 6) {
           const picks = el("div", "jr-picks");
@@ -7862,33 +7872,12 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
           const sv = el("button", "btn ghost small", "Save"); sv.type = "button"; sv.addEventListener("click", () => send(inp.value));
           w.append(inp, sv);
         }
-        qb.append(w);
+        det.append(w);
       }
-      out.push(qb);
-    }
-    if ((a.practice || []).length) {
-      const det = el("details", ""); det.append(el("summary", "", `Practice runs (${a.practice.length})`));
-      for (const p of a.practice) {
-        const r = el("button", "jr-kv"); r.type = "button"; r.style.cssText = "width:100%;background:none;border:0;color:inherit;font:inherit;cursor:pointer;text-align:left";
-        r.append(el("span", "", `${p.title} at ${p.company}`), el("span", "", `${p.site} · ${p.ready ? "Would've submitted it" : (p.why || [])[0] || "Would've needed u"}`));
-        r.addEventListener("click", () => openMjLog(p.id, `${p.title} at ${p.company}`));
-        det.append(r);
-      }
-      out.push(det);
-    }
-    if ((a.sites || []).length) {
-      const det = el("details", ""); det.append(el("summary", "", "How each site's going"));
-      for (const st of a.sites) {
-        det.append(jrKv(st.site + (st.skipping ? " · skipping" : ""), `${st.applied} applied, ${st.needs} needed u${st.practice ? `, ${st.practice} practice` : ""}${(st.top || []).length ? " · most often: " + st.top.join(", ") : ""}`));
-      }
-      const sk = el("label", "jr-check"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!a.skipBad;
-      cb.addEventListener("change", () => mjPost("/api/mojobs/skipbad", { on: cb.checked }));
-      sk.append(cb, document.createTextNode(" Skip sites that haven't worked once in 5 tries"));
-      det.append(sk);
       out.push(det);
     }
     const tabs = el("div", "jr-tabs"); tabs.setAttribute("role", "tablist");
-    for (const [k, t, n] of [["applied", "Applied", (a.applied || []).length], ["needs", "Needs you", (a.needs || []).length]]) {
+    for (const [k, t, n] of [["needs", "Needs u", (a.needs || []).length], ["applied", "Applied", (a.applied || []).length]]) {
       const b = el("button", "", `${t} (${n})`); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(mjUI.sub === k));
       b.addEventListener("click", () => { mjUI.sub = k; renderJobs(); });
       tabs.append(b);
@@ -7897,70 +7886,148 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     if (mjUI.sub === "applied") {
       if (!(a.applied || []).length) out.push(el("p", "sub", "MoJobs hasn't applied to anything yet."));
       for (const h of (a.applied || []).slice(0, 60)) {
-        const r = el("button", "jr-kv"); r.type = "button"; r.style.cssText = "width:100%;background:none;border:0;color:inherit;font:inherit;cursor:pointer;text-align:left";
-        r.title = "Wat it did";
-        r.append(el("span", "", `${h.title} · ${h.company}`), el("span", "", `${new Date(h.at).toLocaleDateString()} · ${h.how} ›`));
+        const r = el("button", "jr-row"); r.type = "button"; r.title = "Wat it did";
+        const t = el("div", "t"); t.append(el("b", "", h.title || ""), el("small", "", h.company || ""));
+        r.append(t, el("small", "", new Date(h.at).toLocaleDateString([], { month: "short", day: "numeric" }) + (h.how === "MoJobs" ? "" : " · " + h.how) + " ›"));
         r.addEventListener("click", () => openMjLog(h.id, `${h.title} at ${h.company}`));
         out.push(r);
       }
       return out;
     }
+    // Needs u: title, company, why in a few words. Tap: its finish-it page (everything to finish it)
     if (!(a.needs || []).length) out.push(el("p", "sub", "Nothing needs u rn."));
     for (const j of a.needs || []) {
-      const box = el("div", "set-card"); box.style.margin = "8px 0";
-      box.append(el("h3", "", j.title || ""), el("p", "sub", j.company || ""));
-      const mj = j.mj || {};
-      for (const w of mj.why || []) box.append(el("p", "jr-prob", w));
-      for (const d of mj.drafts || []) {
-        const dv = el("div", "jr-words"); dv.append(el("small", "", d.q), el("span", "", d.a));
-        const cp = el("button", "btn ghost small", "Copy the draft"); cp.type = "button";
-        cp.addEventListener("click", async () => { try { await navigator.clipboard.writeText(d.a); toast("Copied."); } catch { toast("Couldn't copy it.", true); } });
-        const use = el("button", "btn ghost small", "Use this draft"); use.type = "button";
-        use.addEventListener("click", async () => { try { await jobsApi("/api/mojobs/learn", jsonPost({ q: d.q, a: d.a })); toast("Saved. MoJobs uses that from now on."); loadMoJobs(); } catch (e) { toast(e.message, true); } });
-        box.append(dv, cp, use);
-      }
-      for (const m2 of mj.matched || []) {
-        const r = el("div", "jr-kv"); r.append(el("span", "", `${m2.q}: ${m2.a}`));
-        const ok = el("button", "btn ghost small", "That's right"); ok.type = "button";
-        ok.addEventListener("click", async () => { try { await jobsApi("/api/mojobs/learn", jsonPost({ q: m2.q, a: m2.a })); toast("Saved. MoJobs uses that from now on."); loadMoJobs(); } catch (e) { toast(e.message, true); } });
-        r.append(ok); box.append(r);
-      }
-      for (const u of mj.unanswered || []) {
-        const key = j.id + "|" + u.q;
-        const q = el("div", ""); q.style.margin = "8px 0";
-        q.append(el("p", "", u.q));
-        if ((u.options || []).length) q.append(el("p", "sub", u.options.join(" · ")));
-        const inp = el("input"); inp.type = "text"; inp.placeholder = "Ur answer, for next time"; inp.value = mjUI.typed[key] || "";
-        inp.addEventListener("input", () => { mjUI.typed[key] = inp.value; });
-        const sv = el("button", "btn ghost small", "Save"); sv.type = "button";
-        sv.addEventListener("click", async () => {
-          if (!inp.value.trim()) return;
-          try { await jobsApi("/api/mojobs/learn", jsonPost({ q: u.q, a: inp.value.trim() })); toast("Saved. MoJobs answers that itself next time."); loadMoJobs(); } catch (e) { toast(e.message, true); }
-        });
-        q.append(inp, sv);
-        box.append(q);
-      }
-      if (j.canFinish) {
-        const fin = el("button", "btn", "Finish it on my Mac (fills it in and submits)"); fin.type = "button";
-        fin.addEventListener("click", () => mjPost("/api/mojobs/mark", { id: j.id, what: "finish" }, "Told ur Mac to finish it."));
-        box.append(fin);
-      }
-      const acts = el("div", "jr-acts");
-      const open = el("button", "btn ghost", "Open it"); open.type = "button";
-      open.addEventListener("click", () => window.open(mj.page || j.url, "_blank", "noopener"));
-      const done = el("button", "btn ghost", "I submitted it"); done.type = "button";
-      done.addEventListener("click", () => mjPost("/api/mojobs/mark", { id: j.id, what: "submitted" }));
-      const again = el("button", "btn ghost", "Try it again"); again.type = "button";
-      again.addEventListener("click", () => mjPost("/api/mojobs/mark", { id: j.id, what: "retry" }));
-      const no = el("button", "btn ghost", "I'm not applying"); no.type = "button";
-      no.addEventListener("click", () => mjPost("/api/mojobs/mark", { id: j.id, what: "skip" }));
-      const did = el("button", "btn ghost", "Wat it did"); did.type = "button";
-      did.addEventListener("click", () => openMjLog(j.id, `${j.title} at ${j.company}`));
-      acts.append(open, done, did, again, no);
-      box.append(acts);
-      out.push(box);
+      const b = el("button", "mj-need"); b.type = "button";
+      const why = el("span", "", j.canFinish ? "Ready: finish it on ur Mac" : (j.short || ((j.mj || {}).why || [])[0] || "Needs u"));
+      if (j.canFinish) why.style.color = "var(--green, #7ac47a)";
+      b.append(el("b", "", j.title || ""), el("small", "", j.company || ""), why);
+      b.addEventListener("click", () => openMjJob(j.id));
+      out.push(b);
     }
     return out;
+  }
+  // MoJobs settings (the gear): mornings, Indeed / LinkedIn, ur profile, practice runs, how each site's going
+  function mjSettingsView() {
+    const a = mjUI.a, out = [];
+    const back = el("button", "btn ghost small", "‹ Back"); back.type = "button";
+    back.addEventListener("click", () => { jobsUI.view = "home"; jobsUI.tab = "mojobs"; renderJobs(); });
+    out.push(back);
+    if (!a) { loadMoJobs(); out.push(el("p", "sub", "ii calm one sec")); return out; }
+    const box = (label, on, path, note) => {
+      const l = el("label", "jr-check"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!on;
+      cb.addEventListener("change", () => mjPost(path, { on: cb.checked }));
+      l.append(cb, document.createTextNode(" " + label));
+      return note ? [l, el("p", "sub", note)] : [l];
+    };
+    const when = el("div", "set-card"); when.append(el("h3", "", "Every morning"));
+    const mc = a.mac || {};
+    when.append(...box("Apply every morning", a.auto, "/api/mojobs/auto",
+      mc.seen ? `After the morning's jobs and resumes are ready, the Pi wakes ${mc.name || "ur Mac"} and it applies. It has to be logged in.` : "Open MoCloud on ur Mac once so the Pi knows it."));
+    out.push(when);
+    const sites = el("div", "set-card"); sites.append(el("h3", "", "Job sites' own apply"));
+    for (const [board, name, def] of [["indeed", "Indeed Apply", 6], ["linkedin", "LinkedIn Easy Apply", 5]]) {
+      const ind = a[board] || {};
+      sites.append(...box(name, ind.on, "/api/mojobs/" + board));
+      if (ind.on) {
+        const capRow = el("label", "jr-check"); const cap = el("input"); cap.type = "number"; cap.min = "1"; cap.max = "15"; cap.value = String(ind.cap || def); cap.style.width = "4.5em";
+        cap.addEventListener("change", () => mjPost("/api/mojobs/" + board, { cap: Math.max(1, Math.min(15, parseInt(cap.value, 10) || def)) }));
+        capRow.append(document.createTextNode("Up to "), cap, document.createTextNode(` a day (${ind.today || 0} today)`));
+        sites.append(capRow);
+      }
+    }
+    sites.append(el("p", "sub", "For these MoJobs moves ur mouse and types at a person's pace. Esc, the top-left corner, moving the mouse, or ⌃⌥S stops it."));
+    out.push(sites);
+    const info = el("div", "set-card"); info.append(el("h3", "", "Ur info"));
+    const prof = el("button", "btn ghost", "Ur profile"); prof.type = "button"; prof.addEventListener("click", () => openMjProfile());
+    info.append(prof);
+    out.push(info);
+    const prac = el("div", "set-card"); prac.append(el("h3", "", "Practice runs"), el("p", "sub", "Practice goes thru the next 3 applications and fills every page, but never hits Submit."));
+    if (!(a.practice || []).length) prac.append(el("p", "sub", "No practice runs yet."));
+    for (const p of a.practice || []) {
+      const r = el("button", "jr-row"); r.type = "button";
+      const t = el("div", "t"); t.append(el("b", "", `${p.title} at ${p.company}`), el("small", "", `${p.site} · ${p.ready ? "Would've submitted it" : (p.why || [])[0] || "Would've needed u"}`));
+      r.append(t);
+      r.addEventListener("click", () => openMjLog(p.id, `${p.title} at ${p.company}`));
+      prac.append(r);
+    }
+    out.push(prac);
+    const how = el("div", "set-card"); how.append(el("h3", "", "How each site's going"));
+    for (const st of a.sites || []) {
+      how.append(jrKv(st.site + (st.skipping ? " · skipping" : ""), `${st.applied} applied, ${st.needs} needed u${(st.top || []).length ? " · mostly " + st.top.join(", ") : ""}`));
+    }
+    how.append(...box("Skip sites that keep not working", a.skipBad, "/api/mojobs/skipbad", "With skipping on, a site that hasn't worked once in 5 real tries gets skipped (those jobs go to Needs u)."));
+    out.push(how);
+    return out;
+  }
+  // A Needs you job with everything to finish it: Job radar's view of it (resume, cover letter, LinkedIn, who to
+  // message), with wat MoJobs got stuck on up top
+  async function openMjJob(id) {
+    let j = jobsUI.a && (jobsUI.a.history || []).find((x) => x.id === id);
+    if (!j) {
+      try { jobsUI.a = await jobsApi("/api/jobs"); } catch (e) { toast(e.message, true); return; }
+      j = (jobsUI.a.history || []).find((x) => x.id === id);
+    }
+    if (!j) { toast("Couldn't find that job in Job radar anymore (jobs over 2 weeks old get cleared).", true); return; }
+    jobsUI.view = "job"; jobsUI.job = j; renderJobs(); $("jobsPage").scrollTop = 0;
+  }
+  function mjNeedsCard(j) {
+    const n = ((mjUI.a || mjHome || {}).needs || []).find((x) => x.id === j.id);
+    if (!n) return null;
+    const mj = n.mj || {};
+    const c = el("div", "set-card");
+    c.append(el("h3", "", "MoJobs needs u"));
+    for (const w of mj.why || []) c.append(el("p", "jr-prob", w));
+    const learn = async (q, ans, after) => {
+      if (!String(ans || "").trim()) return;
+      try { await jobsApi("/api/mojobs/learn", jsonPost({ q, a: String(ans).trim() })); toast("Saved. MoJobs answers that itself from now on."); if (after) after(); loadMoJobs(); }
+      catch (e) { toast(e.message, true); }
+    };
+    for (const u of mj.unanswered || []) {   // wat it didn't know: answer once, it's saved for next time
+      const w = el("div", ""); w.style.margin = "8px 0";
+      w.append(el("p", "", u.q));
+      if ((u.options || []).length) w.append(el("p", "sub", u.options.join(" · ")));
+      const key = n.id + "|" + u.q;
+      const inp = el("input"); inp.type = "text"; inp.placeholder = "Ur answer (saved for next time)"; inp.value = mjUI.typed[key] || "";
+      inp.addEventListener("input", () => { mjUI.typed[key] = inp.value; });
+      const sv = el("button", "btn ghost small", "Save"); sv.type = "button";
+      sv.addEventListener("click", () => learn(u.q, inp.value, () => w.remove()));
+      w.append(inp, sv);
+      c.append(w);
+    }
+    for (const d of mj.drafts || []) {
+      const dv = el("div", "jr-words"); dv.append(el("small", "", d.q), el("span", "", d.a));
+      const cp = el("button", "btn ghost small", "Copy"); cp.type = "button";
+      cp.addEventListener("click", async () => { try { await navigator.clipboard.writeText(d.a); toast("Copied."); } catch { toast("Couldn't copy it.", true); } });
+      const use = el("button", "btn ghost small", "Use this draft"); use.type = "button";
+      use.addEventListener("click", () => learn(d.q, d.a));
+      c.append(dv, cp, use);
+    }
+    for (const m2 of mj.matched || []) {
+      const r = el("div", "jr-kv"); r.append(el("span", "", `${m2.q}: ${m2.a}`));
+      const ok = el("button", "btn ghost small", "That's right"); ok.type = "button";
+      ok.addEventListener("click", () => learn(m2.q, m2.a));
+      r.append(ok); c.append(r);
+    }
+    const leave = async (what, done) => { await mjPost("/api/mojobs/mark", { id: n.id, what }, done); jobsUI.view = "home"; renderJobs(); loadJobs(); };
+    const acts = el("div", "jr-acts");
+    if (n.canFinish) {
+      const fin = el("button", "btn", "Finish it on my Mac (fills it in and submits)"); fin.type = "button";
+      fin.addEventListener("click", () => leave("finish", "Told ur Mac to finish it."));
+      acts.append(fin);
+    }
+    const open = el("button", "btn", "Open it where MoJobs left off"); open.type = "button";
+    open.addEventListener("click", () => window.open(mj.page || n.url, "_blank", "noopener"));
+    const done = el("button", "btn ghost", "I submitted it"); done.type = "button";
+    done.addEventListener("click", () => leave("submitted", "Moved it to Applied."));
+    const log = el("button", "btn ghost", "Wat it did"); log.type = "button";
+    log.addEventListener("click", () => openMjLog(n.id, `${n.title} at ${n.company}`));
+    const again = el("button", "btn ghost", "Try it again"); again.type = "button";
+    again.addEventListener("click", () => leave("retry", "It's back in line."));
+    const no = el("button", "btn ghost", "I'm not applying"); no.type = "button";
+    no.addEventListener("click", () => leave("skip", "Moved it to Didn't apply."));
+    acts.append(open, done, log, again, no);
+    c.append(acts, el("p", "sub", "Wat u need to finish it is below: the resume it made for this job, a cover letter, ur LinkedIn, and who to message."));
+    return c;
   }
   // Wat MoJobs did for one job: every question it found and the answer it gave, page by page (Applied and Needs you)
   const MJ_FROM = { profile: "From ur profile", saved: "From a saved answer", gemini: "Gemini's draft", "gemini-match": "Gemini matched it to a saved answer", already: "Was alr filled in",
@@ -10760,7 +10827,7 @@ function prayerTimes(date, lat = 40.7178, lng = -74.0431, fajrAngle = 15) {
     if (!isSettingsOpen()) document.body.classList.remove("no-scroll");
     if (!fromHistory && location.hash === "#about") history.back();
   }
-  const SITE_VERSION = "18.0";   // this website (goes up with each MoCloud update that changes it)
+  const SITE_VERSION = "18.8";   // this website (goes up with each MoCloud update that changes it)
   let aboutPiVersion = "";
   function aboutRender() {
     const q = $("aboutFind").value.trim().toLowerCase();
